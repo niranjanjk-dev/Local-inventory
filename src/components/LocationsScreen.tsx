@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StorageLocation, VaultItem, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { haptic } from '../utils/haptics';
 import { getPhotoUrl } from '../utils/fileSystem';
+import { exportLocationQrLabelsPdf } from '../services/qrLabels';
 import {
   MapPin,
   Plus,
@@ -16,30 +17,38 @@ import {
   Boxes,
   ArrowRight,
   Settings,
+  QrCode,
+  FileDown,
 } from 'lucide-react';
 
 interface LocationsScreenProps {
   locations: StorageLocation[];
   items: VaultItem[];
   categories: Category[];
+  focusedLocationId?: string | null;
   onAddLocation: (name: string, parentId?: string, description?: string) => void;
   onEditLocation: (id: string, name: string, parentId?: string, description?: string) => void;
   onDeleteLocation: (id: string) => void;
   onSelectItem: (item: VaultItem) => void;
   onNavigateToCollection: (locationId: string) => void;
   onOpenSettings?: () => void;
+  onOpenQrScanner?: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const LocationsScreen: React.FC<LocationsScreenProps> = ({
   locations,
   items,
   categories,
+  focusedLocationId,
   onAddLocation,
   onEditLocation,
   onDeleteLocation,
   onSelectItem,
   onNavigateToCollection,
   onOpenSettings,
+  onOpenQrScanner,
+  onNotify,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -48,6 +57,13 @@ export const LocationsScreen: React.FC<LocationsScreenProps> = ({
   const [newLocParentId, setNewLocParentId] = useState('');
   const [newLocDescription, setNewLocDescription] = useState('');
   const [selectedLocation, setSelectedLocation] = useState<StorageLocation | null>(null);
+
+  useEffect(() => {
+    if (focusedLocationId) {
+      const found = locations.find((l) => l.id === focusedLocationId);
+      if (found) setSelectedLocation(found);
+    }
+  }, [focusedLocationId, locations]);
 
   // Group locations or calculate items per location
   const filteredLocations = locations.filter((loc) =>
@@ -95,6 +111,33 @@ export const LocationsScreen: React.FC<LocationsScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {onOpenQrScanner && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.medium();
+                onOpenQrScanner();
+              }}
+              className="w-9 h-9 rounded-2xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 flex items-center justify-center"
+              title="Scan Location QR"
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+          )}
+          {locations.length > 0 && (
+            <button
+              type="button"
+              onClick={async () => {
+                haptic.medium();
+                await exportLocationQrLabelsPdf(locations, items);
+                onNotify?.('Exported QR Sticker Sheet PDF!');
+              }}
+              className="w-9 h-9 rounded-2xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 flex items-center justify-center"
+              title="Export Printable QR Labels (PDF)"
+            >
+              <FileDown className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -105,9 +148,9 @@ export const LocationsScreen: React.FC<LocationsScreenProps> = ({
               setNewLocDescription('');
               setShowAddModal(true);
             }}
-            className="px-3.5 py-2 bg-black hover:bg-zinc-800 active:scale-95 text-white font-bold text-xs rounded-2xl shadow-xs flex items-center gap-1.5 transition-all"
+            className="px-3 py-2 bg-black hover:bg-zinc-800 active:scale-95 text-white font-bold text-xs rounded-2xl shadow-xs flex items-center gap-1 transition-all"
           >
-            <Plus className="w-4 h-4 stroke-[2]" /> Add Location
+            <Plus className="w-4 h-4 stroke-[2]" /> Add
           </button>
           {onOpenSettings && (
             <button

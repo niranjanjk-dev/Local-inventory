@@ -52,11 +52,23 @@ import { LendBorrowModal } from './components/LendBorrowModal';
 import { ProjectsScreen } from './components/ProjectsScreen';
 import { BomCreatorModal } from './components/BomCreatorModal';
 import { WishlistModal } from './components/WishlistModal';
+import { QrScannerModal } from './components/QrScannerModal';
 import { VaultyMascot } from './components/CuteIllustrations';
 import { ThemeConfig, getSavedTheme, saveTheme, applyThemeToDOM } from './utils/theme';
 import { scanItemWithAI } from './services/aiScan';
 import { getOpenRouterApiKey } from './utils/apiKey';
-import { checkAndNotifyDueLoans, getDueAndOverdueLoans } from './services/notifications';
+import {
+  checkAndNotifyDueLoans,
+  getDueAndOverdueLoans,
+  scheduleLoanReturnNotification,
+  cancelLoanReturnNotification,
+} from './services/notifications';
+import { parseQrPayload } from './services/qrLabels';
+import {
+  exportInventoryCsv,
+  parseInventoryCsvImport,
+  OrderListEntry,
+} from './services/csvService';
 import { SAMPLE_IMAGES } from './data/sampleData';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -89,6 +101,8 @@ export default function App() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
   const [collectionFilterCategory, setCollectionFilterCategory] = useState<string | undefined>();
+  const [focusedLocationId, setFocusedLocationId] = useState<string | null>(null);
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
 
   const [loanModalState, setLoanModalState] = useState<{
     open: boolean;
@@ -604,6 +618,7 @@ export default function App() {
       }
 
       await saveLoan(finalLoan);
+      await scheduleLoanReturnNotification(finalLoan);
       await reloadData();
       setLoanModalState({ open: false, type: 'lend' });
       showToast(
@@ -633,6 +648,7 @@ export default function App() {
         returnedAt: Date.now(),
         updatedAt: Date.now(),
       });
+      await cancelLoanReturnNotification(loan.id);
       await reloadData();
       showToast(`Marked returned from ${loan.personName}!`);
     } catch (err) {
@@ -651,6 +667,7 @@ export default function App() {
         }
       }
       await deleteLoan(loan.id);
+      await cancelLoanReturnNotification(loan.id);
       await reloadData();
       showToast('Record removed');
     } catch (err) {
@@ -680,6 +697,214 @@ export default function App() {
     } catch (err) {
       console.error(err);
       showToast('Failed to delete project', 'error');
+    }
+  };
+
+  const handleToggleProjectStockAllocation = async (project: Project) => {
+    try {
+      const direction = project.isStockAllocated ? 1 : -1;
+      const currentItems = await getAllItems();
+      const now = Date.now();
+
+      for (const bom of project.bomItems) {
+        if (bom.source !== 'inventory' || !bom.itemId) continue;
+        const target = currentItems.find((i) => i.id === bom.itemId);
+        if (!target) continue;
+        const nextQty = Math.max(0, target.quantity + direction * bom.requiredQty);
+        await saveItem({
+          ...target,
+          quantity: nextQty,
+          updatedAt: now,
+          lastUsedAt: direction < 0 ? now : target.lastUsedAt,
+        });
+      }
+
+      await saveProject({
+        ...project,
+        isStockAllocated: !project.isStockAllocated,
+        allocatedAt: !project.isStockAllocated ? now : undefined,
+        status:
+          !project.isStockAllocated && project.status === 'planning'
+            ? 'in_progress'
+            : project.status,
+        updatedAt: now,
+      });
+
+      await reloadData();
+      showToast(
+        project.isStockAllocated
+          ? `Restored BOM stock for "${project.name}"`
+          : `Deducted needed stock for "${project.name}"!`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update project stock allocation', 'error');
+    }
+  };
+
+  const handleDuplicateProject = async (project: Project) => {
+    try {
+      const now = Date.now();
+      const copy: Project = {
+        ...project,
+        id: `proj_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: `${project.name} (Copy)`,
+        status: 'planning',
+        isStockAllocated: false,
+        allocatedAt: undefined,
+        bomItems: project.bomItems.map((b, idx) => ({
+          ...b,
+          id: `bom_copy_${now}_${idx}`,
+          isAcquired: false,
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveProject(copy);
+      await reloadData();
+      showToast(`Duplicated "${project.name}"`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to duplicate project', 'error');
+    }
+  };
+
+  const handleReceiveOrderEntry = async (entry: OrderListEntry) => {
+    try {
+      if (entry.source === 'low_stock' && entry.vaultItemId) {
+        const target = items.find((i) => i.id === entry.vaultItemId);
+        if (target) {
+          await saveItem({
+            ...target,
+            quantity: target.quantity + entry.quantity,
+            updatedAt: Date.now(),
+          });
+          await reloadData();
+          showToast(`Restocked ${target.name} (+${entry.quantity})`);
+        }
+        return;
+      }
+
+      if (entry.source === 'bom' && entry.projectId && entry.bomItemId) {
+        const proj = projects.find((p) => p.id === entry.projectId);
+        if (proj) {
+          await saveProject({
+            ...proj,
+            bomItems: proj.bomItems.map((b) =>
+              b.id === entry.bomItemId ? { ...b, isAcquired: true } : b
+            ),
+            updatedAt: Date.now(),
+          });
+        }
+        await reloadData();
+        setEditingItem(null);
+        setAddItemPrefill({
+          name: entry.name,
+          quantity: entry.quantity,
+          price: entry.estimatedPrice,
+          productUrl:
+            entry.storeOrLink && /^https?:\/\//i.test(entry.storeOrLink)
+              ? entry.storeOrLink
+              : undefined,
+          notes: entry.context,
+        });
+        setIsAddModalOpen(true);
+        return;
+      }
+
+      if (entry.source === 'wishlist' && entry.wishlistId) {
+        const w = wishlist.find((item) => item.id === entry.wishlistId);
+        if (w) {
+          await saveWishlistItem({
+            ...w,
+            isPurchased: true,
+            purchasedAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+        }
+        await reloadData();
+        setEditingItem(null);
+        setAddItemPrefill({
+          name: entry.name,
+          quantity: entry.quantity,
+          price: entry.estimatedPrice,
+          categoryId: entry.categoryId,
+          productUrl:
+            entry.storeOrLink && /^https?:\/\//i.test(entry.storeOrLink)
+              ? entry.storeOrLink
+              : undefined,
+          notes: entry.context,
+        });
+        setIsAddModalOpen(true);
+      }
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to process received item', 'error');
+    }
+  };
+
+  // CSV Export / Import
+  const handleExportCsv = async () => {
+    try {
+      await exportInventoryCsv(items, categories);
+      showToast('Inventory CSV exported!');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to export CSV', 'error');
+    }
+  };
+
+  const handleImportCsv = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseInventoryCsvImport(text, categories, locations);
+      for (const cat of parsed.newCategories) {
+        await saveCategory(cat);
+      }
+      for (const loc of parsed.newLocations) {
+        await saveLocation(loc);
+      }
+      for (const item of parsed.items) {
+        await saveItem(item);
+      }
+      await reloadData();
+      showToast(`Imported ${parsed.items.length} components from CSV!`);
+    } catch (err: any) {
+      console.error(err);
+      showToast(err.message || 'Failed to import CSV file', 'error');
+    }
+  };
+
+  // QR Scan Result Handler
+  const handleQrDetected = (rawPayload: string) => {
+    setIsQrScannerOpen(false);
+    const parsed = parseQrPayload(rawPayload);
+
+    if (!parsed) {
+      showToast(`Scanned: ${rawPayload}`, 'error');
+      return;
+    }
+
+    if (parsed.type === 'location') {
+      const loc = locations.find((l) => l.id === parsed.id);
+      if (loc) {
+        setFocusedLocationId(loc.id);
+        setCurrentTab('locations');
+        showToast(`Opened location "${loc.name}"`);
+      } else {
+        showToast('Location QR not found in local vault', 'error');
+      }
+      return;
+    }
+
+    if (parsed.type === 'item') {
+      const item = items.find((i) => i.id === parsed.id);
+      if (item) {
+        setSelectedItem(item);
+        showToast(`Opened "${item.name}"`);
+      } else {
+        showToast('Component QR not found in local vault', 'error');
+      }
     }
   };
 
@@ -821,6 +1046,7 @@ export default function App() {
               onOpenLendBorrow={(type) =>
                 setLoanModalState({ open: true, type, preselectedItem: null })
               }
+              onOpenQrScanner={() => setIsQrScannerOpen(true)}
             />
           )}
 
@@ -844,6 +1070,7 @@ export default function App() {
                 setLoanModalState({ open: true, type: 'lend', preselectedItem: null })
               }
               onOpenSettings={() => setCurrentTab('settings')}
+              onOpenQrScanner={() => setIsQrScannerOpen(true)}
             />
           )}
 
@@ -862,6 +1089,8 @@ export default function App() {
               }
               onDeleteProject={handleDeleteProject}
               onUpdateProject={handleSaveProject}
+              onToggleProjectStockAllocation={handleToggleProjectStockAllocation}
+              onDuplicateProject={handleDuplicateProject}
               onOpenNewWishlist={() =>
                 setWishlistModalState({ open: true, editingItem: null })
               }
@@ -876,6 +1105,7 @@ export default function App() {
                 setIsAddModalOpen(true);
               }}
               onSaveToWishlistFromBom={handleSaveToWishlistFromBom}
+              onReceiveOrderEntry={handleReceiveOrderEntry}
               onOpenLoans={() => setCurrentTab('loans')}
               onOpenSettings={() => setCurrentTab('settings')}
               onCopySuccess={(msg) => showToast(msg)}
@@ -906,12 +1136,15 @@ export default function App() {
               locations={locations}
               items={items}
               categories={categories}
+              focusedLocationId={focusedLocationId}
               onAddLocation={handleAddLocation}
               onEditLocation={handleEditLocation}
               onDeleteLocation={handleDeleteLocation}
               onSelectItem={handleSelectItem}
               onNavigateToCollection={handleNavigateToCollectionWithLocation}
               onOpenSettings={() => setCurrentTab('settings')}
+              onOpenQrScanner={() => setIsQrScannerOpen(true)}
+              onNotify={(msg) => showToast(msg)}
             />
           )}
 
@@ -926,6 +1159,8 @@ export default function App() {
               onDeleteCategory={handleDeleteCategory}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
+              onExportCsv={handleExportCsv}
+              onImportCsv={handleImportCsv}
               onResetSampleData={handleResetSampleData}
               onClearAllData={handleClearAllData}
             />
@@ -946,6 +1181,7 @@ export default function App() {
         <AddItemModal
           categories={categories}
           locations={locations}
+          existingItems={items}
           initialItem={editingItem}
           prefill={addItemPrefill}
           onSave={(itemToSave, bgImg) => {
@@ -958,6 +1194,12 @@ export default function App() {
             setAddItemPrefill(null);
           }}
           onAddCategory={handleAddCategory}
+          onSelectExistingItem={(existing) => {
+            setIsAddModalOpen(false);
+            setEditingItem(null);
+            setAddItemPrefill(null);
+            setSelectedItem(existing);
+          }}
         />
       )}
 
@@ -993,6 +1235,36 @@ export default function App() {
               preselectedItem: item,
             });
           }}
+          onDuplicateItem={(item) => {
+            setSelectedItem(null);
+            setModalItemsContext(null);
+            setEditingItem(null);
+            setAddItemPrefill({
+              name: `${item.name} (Copy)`,
+              quantity: 1,
+              price: item.purchasePrice,
+              notes: item.notes,
+              categoryId: item.categoryId,
+              subcategory: item.subcategory,
+              minQuantity: item.minQuantity,
+              condition: item.condition,
+              brand: item.brand,
+              modelNumber: item.modelNumber,
+              tags: item.tags,
+              locationId: item.locationId,
+              datasheetUrl: item.datasheetUrl,
+              productUrl: item.productUrl,
+            });
+            setIsAddModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* QR Scanner Modal */}
+      {isQrScannerOpen && (
+        <QrScannerModal
+          onDetected={handleQrDetected}
+          onClose={() => setIsQrScannerOpen(false)}
         />
       )}
 

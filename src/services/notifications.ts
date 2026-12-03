@@ -2,6 +2,7 @@ import { LoanRecord } from '../types';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { LocalNotifications } from '@capacitor/local-notifications';
 
 /**
  * Returns local calendar date in YYYY-MM-DD format so return-date comparisons
@@ -20,17 +21,53 @@ export function addDaysToLocalISODate(days: number): string {
   return getLocalISODate(d);
 }
 
+/**
+ * Deterministic positive 31-bit integer ID for Android LocalNotifications from a string loan ID.
+ */
+function loanToNotificationId(loanId: string): number {
+  let hash = 0;
+  for (let i = 0; i < loanId.length; i++) {
+    hash = (hash * 31 + loanId.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) || 1;
+}
+
 export function isNotificationSupported(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (!isNotificationSupported()) return 'unsupported';
+  if (Capacitor.isNativePlatform()) return 'default';
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   return Notification.permission;
 }
 
+export async function getEffectiveNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const status = await LocalNotifications.checkPermissions();
+      if (status.display === 'granted') return 'granted';
+      if (status.display === 'denied') return 'denied';
+      return 'default';
+    } catch {
+      return 'unsupported';
+    }
+  }
+  return getNotificationPermission();
+}
+
 export async function requestNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
-  if (!isNotificationSupported()) return 'unsupported';
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const status = await LocalNotifications.requestPermissions();
+      return status.display === 'granted' ? 'granted' : 'denied';
+    } catch {
+      return 'unsupported';
+    }
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
   if (Notification.permission === 'granted') return 'granted';
   try {
     return await Notification.requestPermission();
@@ -39,12 +76,102 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
+export async function scheduleLoanReturnNotification(loan: LoanRecord): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+
+  const id = loanToNotificationId(loan.id);
+  try {
+    await LocalNotifications.cancel({ notifications: [{ id }] });
+  } catch {
+    // Ignore if not previously scheduled
+  }
+
+  if (loan.status !== 'active' || !loan.returnDate) return;
+
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      const req = await LocalNotifications.requestPermissions();
+      if (req.display !== 'granted') return;
+    }
+
+    const [year, month, day] = loan.returnDate.split('-').map(Number);
+    if (!year || !month || !day) return;
+
+    const triggerDate = new Date(year, month - 1, day, 9, 0, 0, 0);
+    const now = new Date();
+    const todayStr = getLocalISODate(now);
+
+    // If returnDate is today and past 9:00 AM (and not already notified today), fire shortly;
+    // if strictly in the past (overdue), don't immediately spam unless scheduled forward.
+    let scheduleAt = triggerDate;
+    if (loan.returnDate === todayStr && triggerDate.getTime() <= now.getTime()) {
+      if (loan.lastNotifiedDate === todayStr) return;
+      scheduleAt = new Date(now.getTime() + 4000);
+    } else if (loan.returnDate < todayStr) {
+      return;
+    }
+
+    const itemSummary = loan.items.map((i) => `${i.quantity}x ${i.name}`).join(', ');
+    const title =
+      loan.type === 'lend'
+        ? `Return Due: ${loan.personName}`
+        : `Return Borrowed Items to ${loan.personName}`;
+    const body = `${itemSummary}${loan.personContact ? ` • ${loan.personContact}` : ''}`;
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id,
+          title,
+          body,
+          schedule: { at: scheduleAt, allowWhileIdle: true },
+          extra: { loanId: loan.id },
+        },
+      ],
+    });
+  } catch (err) {
+    console.error('Failed to schedule native return notification:', err);
+  }
+}
+
+export async function cancelLoanReturnNotification(loanId: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.cancel({
+      notifications: [{ id: loanToNotificationId(loanId) }],
+    });
+  } catch {
+    // Ignore cancellation failures
+  }
+}
+
 export async function sendBrowserNotification(
   title: string,
   body: string,
   tag?: string
 ): Promise<boolean> {
-  if (!isNotificationSupported() || Notification.permission !== 'granted') {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const perm = await LocalNotifications.checkPermissions();
+      if (perm.display !== 'granted') return false;
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: Math.floor(Math.random() * 2147483000) + 1,
+            title,
+            body,
+            schedule: { at: new Date(Date.now() + 500) },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
     return false;
   }
 

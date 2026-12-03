@@ -22,6 +22,9 @@ import {
   Loader2,
   KeyRound,
   AlertCircle,
+  AlertTriangle,
+  FileText,
+  Link as LinkIcon,
 } from 'lucide-react';
 import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
 
@@ -31,26 +34,39 @@ export interface AddItemPrefill {
   price?: number;
   notes?: string;
   categoryId?: string;
+  subcategory?: string;
+  minQuantity?: number;
+  condition?: VaultItem['condition'];
+  brand?: string;
+  modelNumber?: string;
+  tags?: string[];
+  locationId?: string;
+  datasheetUrl?: string;
+  productUrl?: string;
 }
 
 interface AddItemModalProps {
   categories: Category[];
   locations: StorageLocation[];
+  existingItems?: VaultItem[];
   initialItem?: VaultItem | null;
   prefill?: AddItemPrefill | null;
   onSave: (item: VaultItem, backgroundScanImage?: string) => void;
   onClose: () => void;
   onAddCategory?: (category: Category) => void;
+  onSelectExistingItem?: (item: VaultItem) => void;
 }
 
 export const AddItemModal: React.FC<AddItemModalProps> = ({
   categories,
   locations,
+  existingItems = [],
   initialItem,
   prefill,
   onSave,
   onClose,
   onAddCategory,
+  onSelectExistingItem,
 }) => {
   const isEditing = Boolean(initialItem);
 
@@ -62,7 +78,9 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const [quantity, setQuantity] = useState(
     initialItem?.quantity ?? prefill?.quantity ?? 1
   );
-  const [locationId, setLocationId] = useState(initialItem?.locationId || '');
+  const [locationId, setLocationId] = useState(
+    initialItem?.locationId || prefill?.locationId || ''
+  );
   const [images, setImages] = useState<string[]>(initialItem?.images || []);
 
   // Category creation popup state
@@ -82,21 +100,37 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         initialItem?.modelNumber ||
         initialItem?.condition ||
         initialItem?.purchasePrice ||
+        initialItem?.datasheetUrl ||
+        initialItem?.productUrl ||
+        initialItem?.datasheetPdfData ||
         initialItem?.notes ||
         prefill?.price ||
         prefill?.notes ||
-        (initialItem?.tags && initialItem.tags.length > 0)
+        prefill?.brand ||
+        prefill?.modelNumber ||
+        prefill?.datasheetUrl ||
+        prefill?.productUrl ||
+        (initialItem?.tags && initialItem.tags.length > 0) ||
+        (prefill?.tags && prefill.tags.length > 0)
     )
   );
 
-  const [subcategory, setSubcategory] = useState(initialItem?.subcategory || '');
-  const [minQuantity, setMinQuantity] = useState<number | undefined>(initialItem?.minQuantity);
-  const [condition, setCondition] = useState<VaultItem['condition']>(
-    initialItem?.condition || 'Mint / New'
+  const [subcategory, setSubcategory] = useState(
+    initialItem?.subcategory || prefill?.subcategory || ''
   );
-  const [brand, setBrand] = useState(initialItem?.brand || '');
-  const [modelNumber, setModelNumber] = useState(initialItem?.modelNumber || '');
-  const [tags, setTags] = useState<string[]>(initialItem?.tags || []);
+  const [minQuantity, setMinQuantity] = useState<number | undefined>(
+    initialItem?.minQuantity ?? prefill?.minQuantity
+  );
+  const [condition, setCondition] = useState<VaultItem['condition']>(
+    initialItem?.condition || prefill?.condition || 'Mint / New'
+  );
+  const [brand, setBrand] = useState(initialItem?.brand || prefill?.brand || '');
+  const [modelNumber, setModelNumber] = useState(
+    initialItem?.modelNumber || prefill?.modelNumber || ''
+  );
+  const [tags, setTags] = useState<string[]>(
+    initialItem?.tags || prefill?.tags || []
+  );
   const [tagInput, setTagInput] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(
     initialItem?.purchaseDate || new Date().toISOString().split('T')[0]
@@ -108,7 +142,20 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         ? String(prefill.price)
         : ''
   );
+  const [datasheetUrl, setDatasheetUrl] = useState(
+    initialItem?.datasheetUrl || prefill?.datasheetUrl || ''
+  );
+  const [productUrl, setProductUrl] = useState(
+    initialItem?.productUrl || prefill?.productUrl || ''
+  );
+  const [datasheetPdfName, setDatasheetPdfName] = useState(
+    initialItem?.datasheetPdfName || ''
+  );
+  const [datasheetPdfData, setDatasheetPdfData] = useState(
+    initialItem?.datasheetPdfData || ''
+  );
   const [notes, setNotes] = useState(initialItem?.notes || prefill?.notes || '');
+  const datasheetInputRef = useRef<HTMLInputElement | null>(null);
 
   // Camera & Image Upload
   const [cameraActive, setCameraActive] = useState(false);
@@ -349,6 +396,10 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
       locationPath: selectedLoc?.path || undefined,
       purchaseDate: purchaseDate || undefined,
       purchasePrice: purchasePrice ? parseFloat(purchasePrice) : undefined,
+      datasheetUrl: datasheetUrl.trim() || undefined,
+      productUrl: productUrl.trim() || undefined,
+      datasheetPdfName: datasheetPdfName || undefined,
+      datasheetPdfData: datasheetPdfData || undefined,
       notes: notes.trim() || undefined,
       isFavorite: initialItem?.isFavorite || false,
       createdAt: initialItem?.createdAt || now,
@@ -599,6 +650,42 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
               placeholder="e.g. Arduino Mega 2560 or LEGO Pilot..."
               className="w-full bg-zinc-100 focus:bg-white text-zinc-900 text-sm font-bold px-4 py-3 rounded-2xl border border-zinc-200 focus:border-zinc-900 outline-none transition-all"
             />
+            {/* Duplicate-part warning when adding new item */}
+            {!isEditing &&
+              (name.trim().length >= 3 || modelNumber.trim().length >= 3) &&
+              (() => {
+                const nq = name.trim().toLowerCase();
+                const mq = modelNumber.trim().toLowerCase();
+                const matches = existingItems.filter((item) => {
+                  const iname = item.name.toLowerCase();
+                  const imodel = (item.modelNumber || '').toLowerCase();
+                  const nameMatch = nq.length >= 3 && (iname.includes(nq) || nq.includes(iname));
+                  const modelMatch = mq.length >= 3 && imodel && imodel === mq;
+                  return nameMatch || modelMatch;
+                });
+                if (matches.length === 0) return null;
+                const first = matches[0];
+                return (
+                  <div className="mt-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <p className="text-[11px] font-bold text-amber-900 truncate">
+                        Already in Vault: {first.name} (x{first.quantity})
+                        {matches.length > 1 ? ` +${matches.length - 1} more` : ''}
+                      </p>
+                    </div>
+                    {onSelectExistingItem && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectExistingItem(first)}
+                        className="text-[11px] font-extrabold text-amber-900 underline shrink-0"
+                      >
+                        Open
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
           </div>
 
             {/* 2. Category Selector with "+ Add Category" button */}
@@ -927,6 +1014,76 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
                     onChange={(e) => setPurchaseDate(e.target.value)}
                     className="w-full bg-zinc-100 px-3 py-2 rounded-xl text-xs font-semibold outline-none border border-zinc-200 focus:bg-white"
                   />
+                </div>
+
+                {/* Datasheet & Store Links + PDF Attachment */}
+                <div className="space-y-2.5 bg-zinc-50 border border-zinc-200 rounded-2xl p-3">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                    <LinkIcon className="w-3.5 h-3.5" />
+                    Datasheet &amp; Store Links
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="url"
+                      value={datasheetUrl}
+                      onChange={(e) => setDatasheetUrl(e.target.value)}
+                      placeholder="Datasheet / Pinout URL (https://...)"
+                      className="w-full bg-white px-3 py-2 rounded-xl text-xs font-semibold outline-none border border-zinc-200 focus:border-zinc-900"
+                    />
+                    <input
+                      type="url"
+                      value={productUrl}
+                      onChange={(e) => setProductUrl(e.target.value)}
+                      placeholder="Store / Product URL (https://...)"
+                      className="w-full bg-white px-3 py-2 rounded-xl text-xs font-semibold outline-none border border-zinc-200 focus:border-zinc-900"
+                    />
+                  </div>
+
+                  <input
+                    ref={datasheetInputRef}
+                    type="file"
+                    accept="application/pdf,image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = (ev) => {
+                        if (ev.target?.result) {
+                          setDatasheetPdfName(file.name);
+                          setDatasheetPdfData(ev.target.result as string);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="hidden"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => datasheetInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-xs font-bold text-zinc-700 flex items-center gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>{datasheetPdfName ? 'Replace Datasheet File' : 'Attach Datasheet PDF'}</span>
+                    </button>
+                    {datasheetPdfName && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[11px] font-semibold text-zinc-600 truncate max-w-[140px]">
+                          {datasheetPdfName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDatasheetPdfName('');
+                            setDatasheetPdfData('');
+                          }}
+                          className="text-zinc-400 hover:text-black"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Tags */}

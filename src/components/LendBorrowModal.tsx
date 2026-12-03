@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   VaultItem,
   Category,
@@ -13,6 +13,7 @@ import {
   getLocalISODate,
   addDaysToLocalISODate,
   getNotificationPermission,
+  getEffectiveNotificationPermission,
   requestNotificationPermission,
 } from '../services/notifications';
 import {
@@ -67,6 +68,10 @@ export const LendBorrowModal: React.FC<LendBorrowModalProps> = ({
     editingLoan?.addedToInventory ?? false
   );
   const [notifPerm, setNotifPerm] = useState(getNotificationPermission());
+
+  useEffect(() => {
+    getEffectiveNotificationPermission().then(setNotifPerm);
+  }, []);
 
   const [selectedEntries, setSelectedEntries] = useState<SelectedComponentEntry[]>(
     () => {

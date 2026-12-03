@@ -2,7 +2,7 @@ import React from 'react';
 import { VaultItem, Category, NavigationTab, LoanRecord, LoanType, Project, WishlistItem } from '../types';
 import { VaultyMascot, EmptyBoxIllustration } from './CuteIllustrations';
 import { CategoryIcon } from './CategoryIcon';
-import { Plus, AlertTriangle, ArrowRight, MapPin, Sparkles, ArrowUpRight, ArrowDownLeft, BellRing, ClipboardList, Heart, Settings } from 'lucide-react';
+import { Plus, AlertTriangle, ArrowRight, MapPin, Sparkles, ArrowUpRight, ArrowDownLeft, BellRing, ClipboardList, Heart, Settings, QrCode } from 'lucide-react';
 import { getPhotoUrl } from '../utils/fileSystem';
 import { haptic } from '../utils/haptics';
 import { getDueAndOverdueLoans } from '../services/notifications';
@@ -19,6 +19,7 @@ interface HomeScreenProps {
   onUpdateQuantity: (item: VaultItem, delta: number) => void;
   onOpenAddCategory: () => void;
   onOpenLendBorrow: (type: LoanType) => void;
+  onOpenQrScanner?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -33,6 +34,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onUpdateQuantity,
   onOpenAddCategory,
   onOpenLendBorrow,
+  onOpenQrScanner,
 }) => {
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -64,17 +66,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            haptic.light();
-            onNavigateTab('settings');
-          }}
-          className="px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-700 hover:text-black flex items-center gap-1.5 transition-colors"
-        >
-          <Settings className="w-3.5 h-3.5" />
-          <span>Settings</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onOpenQrScanner && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.medium();
+                onOpenQrScanner();
+              }}
+              className="w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-800 flex items-center justify-center transition-colors"
+              title="Scan QR Label"
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              haptic.light();
+              onNavigateTab('settings');
+            }}
+            className="px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-700 hover:text-black flex items-center gap-1.5 transition-colors"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Settings</span>
+          </button>
+        </div>
       </div>
 
       {/* Instant Primary Actions right on launch: Add & Lend */}

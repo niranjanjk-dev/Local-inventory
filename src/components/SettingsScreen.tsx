@@ -38,6 +38,7 @@ import {
   RefreshCw,
   Search,
   Gift,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface SettingsScreenProps {
@@ -50,6 +51,8 @@ interface SettingsScreenProps {
   onDeleteCategory: (id: string) => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
+  onExportCsv: () => void;
+  onImportCsv: (file: File) => void;
   onResetSampleData: () => void;
   onClearAllData: () => void;
 }
@@ -64,6 +67,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDeleteCategory,
   onExportBackup,
   onImportBackup,
+  onExportCsv,
+  onImportCsv,
   onResetSampleData,
   onClearAllData,
 }) => {
@@ -117,6 +122,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const pwa = usePWAInstall();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const csvFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Stats
   const totalItems = items.length;
@@ -472,6 +478,59 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </div>
 
 
+
+      {/* CSV Spreadsheet Import & Export */}
+      <div className="bg-white rounded-3xl p-5 border border-zinc-200 space-y-3">
+        <div className="flex items-center gap-2 mb-1">
+          <div className="w-8 h-8 rounded-xl bg-zinc-100 text-black flex items-center justify-center">
+            <FileSpreadsheet className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold text-zinc-900">CSV Spreadsheet Import / Export</h3>
+            <p className="text-[11px] text-zinc-400 font-medium">Bulk import parts or export inventory to Excel / Sheets</p>
+          </div>
+        </div>
+
+        <input
+          ref={csvFileInputRef}
+          type="file"
+          accept=".csv,text/csv"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onImportCsv(file);
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.success();
+              onExportCsv();
+            }}
+            className="p-3.5 rounded-2xl bg-zinc-900 hover:bg-black text-white font-bold text-xs flex flex-col items-center justify-center gap-1 active:scale-98 transition-transform text-center"
+          >
+            <Download className="w-5 h-5 text-zinc-400 mb-0.5" />
+            <span>Export CSV</span>
+            <span className="text-[10px] text-zinc-400 font-normal">Save .csv spreadsheet</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              csvFileInputRef.current?.click();
+            }}
+            className="p-3.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold text-xs flex flex-col items-center justify-center gap-1 active:scale-98 transition-transform text-center border border-zinc-200"
+          >
+            <Upload className="w-5 h-5 text-zinc-600 mb-0.5" />
+            <span>Import CSV</span>
+            <span className="text-[10px] text-zinc-400 font-normal">Bulk add components</span>
+          </button>
+        </div>
+      </div>
 
       {/* Local Backup & Data Management (Offline IndexedDB / Export / Import) */}
       <div className="bg-white rounded-3xl p-5 border border-zinc-200 space-y-3">

@@ -5,6 +5,11 @@ import { CategoryIcon } from './CategoryIcon';
 import { getPhotoUrl } from '../utils/fileSystem';
 import { haptic } from '../utils/haptics';
 import {
+  encodeItemQr,
+  generateQrDataUrl,
+  exportItemQrLabelPdf,
+} from '../services/qrLabels';
+import {
   ArrowLeft,
   Edit3,
   Trash2,
@@ -19,6 +24,12 @@ import {
   ChevronRight,
   Sparkles,
   ArrowUpRight,
+  CopyPlus,
+  QrCode,
+  ExternalLink,
+  FileText,
+  FileDown,
+  X,
 } from 'lucide-react';
 
 interface ItemDetailModalProps {
@@ -32,6 +43,7 @@ interface ItemDetailModalProps {
   onUpdateQuantity: (item: VaultItem, delta: number) => void;
   onSelectLocation?: (locationPath: string) => void;
   onLendItem?: (item: VaultItem) => void;
+  onDuplicateItem?: (item: VaultItem) => void;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -45,9 +57,12 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onUpdateQuantity,
   onSelectLocation,
   onLendItem,
+  onDuplicateItem,
 }) => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
   const [slideDirection, setSlideDirection] = useState<'left' | 'right' | null>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
@@ -55,7 +70,31 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   useEffect(() => {
     setActiveImageIndex(0);
     setShowDeleteConfirm(false);
+    setShowQrModal(false);
   }, [item.id]);
+
+  const handleOpenQr = async () => {
+    haptic.medium();
+    const url = await generateQrDataUrl(encodeItemQr(item.id));
+    setQrPreviewUrl(url);
+    setShowQrModal(true);
+  };
+
+  const handleOpenAttachedDatasheet = async () => {
+    if (!item.datasheetPdfData) return;
+    haptic.light();
+    try {
+      const res = await fetch(item.datasheetPdfData);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank');
+    } catch {
+      const a = document.createElement('a');
+      a.href = item.datasheetPdfData;
+      a.download = item.datasheetPdfName || `${item.name}-datasheet.pdf`;
+      a.click();
+    }
+  };
 
   const cat = categories.find((c) => c.id === item.categoryId);
   const isLowStock = item.minQuantity !== undefined && item.quantity <= item.minQuantity;
@@ -220,7 +259,30 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleOpenQr}
+              className="p-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors"
+              title="QR Label"
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+
+            {onDuplicateItem && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.medium();
+                  onDuplicateItem(item);
+                }}
+                className="p-2 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 transition-colors"
+                title="Duplicate Item"
+              >
+                <CopyPlus className="w-4 h-4" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -531,6 +593,92 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                         </strong>
                       </div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {/* Datasheets & Links */}
+              {(item.datasheetUrl || item.productUrl || item.datasheetPdfData) && (
+                <div className="bg-zinc-50 border border-zinc-200 rounded-3xl p-4 space-y-2.5">
+                  <h3 className="text-xs font-extrabold text-zinc-700 uppercase tracking-wider">
+                    Datasheets &amp; Links
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {item.datasheetUrl && (
+                      <a
+                        href={item.datasheetUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-2 rounded-xl bg-black hover:bg-zinc-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Datasheet</span>
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                    )}
+                    {item.productUrl && (
+                      <a
+                        href={item.productUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-2 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-900 text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Store / Product</span>
+                      </a>
+                    )}
+                    {item.datasheetPdfData && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAttachedDatasheet}
+                        className="px-3 py-2 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-900 text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{item.datasheetPdfName || 'View Datasheet PDF'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* QR Label Modal */}
+              {showQrModal && qrPreviewUrl && (
+                <div className="fixed inset-0 z-60 bg-black/60 flex items-center justify-center p-4">
+                  <div className="bg-white max-w-xs w-full rounded-3xl p-5 border-2 border-zinc-200 space-y-4 text-center shadow-2xl">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
+                        Component QR Label
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowQrModal(false)}
+                        className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-600"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <img
+                      src={qrPreviewUrl}
+                      alt={`QR for ${item.name}`}
+                      className="w-44 h-44 mx-auto border border-zinc-200 rounded-2xl p-2 bg-white"
+                    />
+                    <div>
+                      <p className="text-sm font-extrabold text-zinc-900">{item.name}</p>
+                      {item.locationPath && (
+                        <p className="text-[11px] text-zinc-500 mt-0.5">{item.locationPath}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.medium();
+                        exportItemQrLabelPdf(item);
+                      }}
+                      className="w-full py-2.5 rounded-2xl bg-black hover:bg-zinc-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    >
+                      <FileDown className="w-4 h-4" />
+                      <span>Export QR Label PDF</span>
+                    </button>
                   </div>
                 </div>
               )}

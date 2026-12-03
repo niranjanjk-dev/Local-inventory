@@ -14,6 +14,10 @@ export interface VaultItem {
   locationPath?: string; // e.g. "Workshop → Shelf A → Drawer A3"
   purchaseDate?: string;
   purchasePrice?: number;
+  datasheetUrl?: string;
+  productUrl?: string;
+  datasheetPdfName?: string;
+  datasheetPdfData?: string;
   notes?: string;
   isFavorite: boolean;
   createdAt: number;
@@ -104,6 +108,8 @@ export interface Project {
   description?: string;
   status: ProjectStatus;
   bomItems: ProjectBomItem[];
+  isStockAllocated?: boolean;
+  allocatedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

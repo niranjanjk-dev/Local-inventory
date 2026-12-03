@@ -9,6 +9,11 @@ import {
 import { haptic } from '../utils/haptics';
 import { exportProjectBomPdf } from '../services/bomPdf';
 import {
+  exportBomCsv,
+  exportOrderListCsv,
+  OrderListEntry,
+} from '../services/csvService';
+import {
   ClipboardList,
   Heart,
   Plus,
@@ -20,14 +25,38 @@ import {
   CheckCircle2,
   AlertTriangle,
   Copy,
+  CopyPlus,
   FileDown,
+  FileSpreadsheet,
   ChevronDown,
   ChevronUp,
   PackagePlus,
+  PackageCheck,
+  RotateCcw,
   Search,
   ArrowUpRight,
   Settings,
+  ExternalLink,
+  Store,
 } from 'lucide-react';
+
+function normalizeStoreLabel(raw?: string): string {
+  if (!raw || !raw.trim()) return 'General / Local';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      return new URL(trimmed).hostname.replace(/^www\./, '');
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
+function isUrl(raw?: string): boolean {
+  if (!raw) return false;
+  return /^https?:\/\//i.test(raw.trim());
+}
 
 interface ProjectsScreenProps {
   items: VaultItem[];
@@ -39,6 +68,8 @@ interface ProjectsScreenProps {
   onEditProject: (project: Project) => void;
   onDeleteProject: (project: Project) => void;
   onUpdateProject: (project: Project) => void;
+  onToggleProjectStockAllocation: (project: Project) => void;
+  onDuplicateProject: (project: Project) => void;
   onOpenNewWishlist: () => void;
   onEditWishlist: (item: WishlistItem) => void;
   onDeleteWishlist: (item: WishlistItem) => void;
@@ -51,6 +82,7 @@ interface ProjectsScreenProps {
     categoryId?: string;
   }) => void;
   onSaveToWishlistFromBom: (bomItem: ProjectBomItem, project: Project) => void;
+  onReceiveOrderEntry: (entry: OrderListEntry) => void;
   onOpenLoans: () => void;
   onOpenSettings: () => void;
   onCopySuccess: (msg: string) => void;
@@ -66,17 +98,20 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
   onEditProject,
   onDeleteProject,
   onUpdateProject,
+  onToggleProjectStockAllocation,
+  onDuplicateProject,
   onOpenNewWishlist,
   onEditWishlist,
   onDeleteWishlist,
   onToggleWishlistPurchased,
   onAddPurchasedToVault,
   onSaveToWishlistFromBom,
+  onReceiveOrderEntry,
   onOpenLoans,
   onOpenSettings,
   onCopySuccess,
 }) => {
-  const [sectionTab, setSectionTab] = useState<'projects' | 'wishlist'>('projects');
+  const [sectionTab, setSectionTab] = useState<'projects' | 'wishlist' | 'orders'>('projects');
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(
     projects[0]?.id || null
   );
@@ -84,6 +119,93 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   const unpurchasedWishlistCount = wishlist.filter((w) => !w.isPurchased).length;
+
+  // Unified Order List combining Low Stock + Pending BOM To-Buy + Unpurchased Wishlist
+  const orderEntries = useMemo<OrderListEntry[]>(() => {
+    const entries: OrderListEntry[] = [];
+
+    for (const item of items) {
+      if (item.minQuantity !== undefined && item.quantity <= item.minQuantity) {
+        const restockQty = Math.max(1, item.minQuantity + 1 - item.quantity);
+        entries.push({
+          id: `ord_low_${item.id}`,
+          source: 'low_stock',
+          name: item.name,
+          quantity: restockQty,
+          estimatedPrice: item.purchasePrice,
+          store: normalizeStoreLabel(item.productUrl),
+          storeOrLink: item.productUrl,
+          context: `Low stock (${item.quantity}/${item.minQuantity})`,
+          vaultItemId: item.id,
+          categoryId: item.categoryId,
+        });
+      }
+    }
+
+    for (const project of projects) {
+      if (project.status === 'completed') continue;
+      for (const bom of project.bomItems) {
+        if (bom.source !== 'to_buy' || bom.isAcquired) continue;
+        entries.push({
+          id: `ord_bom_${project.id}_${bom.id}`,
+          source: 'bom',
+          name: bom.name,
+          quantity: bom.requiredQty,
+          estimatedPrice: bom.estimatedPrice,
+          store: normalizeStoreLabel(bom.storeOrLink),
+          storeOrLink: bom.storeOrLink,
+          context: `Project: ${project.name}`,
+          projectId: project.id,
+          bomItemId: bom.id,
+          vaultItemId: bom.itemId,
+        });
+      }
+    }
+
+    for (const w of wishlist) {
+      if (w.isPurchased) continue;
+      entries.push({
+        id: `ord_wish_${w.id}`,
+        source: 'wishlist',
+        name: w.name,
+        quantity: w.quantity,
+        estimatedPrice: w.estimatedPrice,
+        store: normalizeStoreLabel(w.storeOrLink),
+        storeOrLink: w.storeOrLink,
+        context: `Wishlist (${w.priority}): ${w.reason}`,
+        wishlistId: w.id,
+        categoryId: w.categoryId,
+      });
+    }
+
+    return entries;
+  }, [items, projects, wishlist]);
+
+  const filteredOrderEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return orderEntries;
+    return orderEntries.filter(
+      (e) =>
+        e.name.toLowerCase().includes(q) ||
+        e.store.toLowerCase().includes(q) ||
+        e.context.toLowerCase().includes(q)
+    );
+  }, [orderEntries, searchQuery]);
+
+  const groupedOrders = useMemo(() => {
+    const map = new Map<string, OrderListEntry[]>();
+    for (const entry of filteredOrderEntries) {
+      const list = map.get(entry.store) || [];
+      list.push(entry);
+      map.set(entry.store, list);
+    }
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [filteredOrderEntries]);
+
+  const totalOrderEstimate = filteredOrderEntries.reduce(
+    (sum, e) => sum + (e.estimatedPrice ? e.estimatedPrice * e.quantity : 0),
+    0
+  );
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -231,8 +353,8 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
         </div>
       </div>
 
-      {/* Sub-navigation: Projects & BOMs | Wishlist */}
-      <div className="grid grid-cols-2 gap-2 bg-zinc-100 p-1 rounded-2xl border border-zinc-200">
+      {/* Sub-navigation: Projects & BOMs | Wishlist | Order List */}
+      <div className="grid grid-cols-3 gap-1.5 bg-zinc-100 p-1 rounded-2xl border border-zinc-200">
         <button
           type="button"
           onClick={() => {
@@ -240,14 +362,14 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
             setSectionTab('projects');
             setSearchQuery('');
           }}
-          className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
             sectionTab === 'projects'
               ? 'bg-black text-white shadow-xs'
               : 'text-zinc-600 hover:text-zinc-900'
           }`}
         >
-          <ClipboardList className="w-4 h-4" />
-          <span>Projects &amp; BOM ({projects.length})</span>
+          <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">BOMs ({projects.length})</span>
         </button>
 
         <button
@@ -257,18 +379,35 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
             setSectionTab('wishlist');
             setSearchQuery('');
           }}
-          className={`py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+          className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
             sectionTab === 'wishlist'
               ? 'bg-black text-white shadow-xs'
               : 'text-zinc-600 hover:text-zinc-900'
           }`}
         >
-          <Heart className="w-4 h-4" />
-          <span>Wishlist ({unpurchasedWishlistCount})</span>
+          <Heart className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Wishlist ({unpurchasedWishlistCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            haptic.selection();
+            setSectionTab('orders');
+            setSearchQuery('');
+          }}
+          className={`py-2 px-1.5 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+            sectionTab === 'orders'
+              ? 'bg-black text-white shadow-xs'
+              : 'text-zinc-600 hover:text-zinc-900'
+          }`}
+        >
+          <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Order ({orderEntries.length})</span>
         </button>
       </div>
 
-      {/* Search + Primary Create Action */}
+      {/* Search + Primary Create / Export Action */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -279,27 +418,45 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
             placeholder={
               sectionTab === 'projects'
                 ? 'Search projects or BOM parts...'
-                : 'Search wishlist, details, reason...'
+                : sectionTab === 'wishlist'
+                  ? 'Search wishlist, details, reason...'
+                  : 'Search order list or store...'
             }
             className="w-full bg-zinc-100 focus:bg-white text-zinc-900 text-xs font-semibold pl-9 pr-3 py-2.5 rounded-2xl border border-zinc-200 focus:border-zinc-900 outline-none"
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            haptic.medium();
-            if (sectionTab === 'projects') {
-              onOpenNewProject();
-            } else {
-              onOpenNewWishlist();
-            }
-          }}
-          className="px-3.5 py-2.5 rounded-2xl bg-black hover:bg-zinc-800 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{sectionTab === 'projects' ? 'New BOM' : 'Add Wish'}</span>
-        </button>
+        {sectionTab === 'orders' ? (
+          <button
+            type="button"
+            disabled={filteredOrderEntries.length === 0}
+            onClick={() => {
+              haptic.medium();
+              exportOrderListCsv(filteredOrderEntries);
+              onCopySuccess('Exported Order List CSV!');
+            }}
+            className="px-3.5 py-2.5 rounded-2xl bg-black hover:bg-zinc-800 disabled:opacity-40 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>CSV</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              if (sectionTab === 'projects') {
+                onOpenNewProject();
+              } else {
+                onOpenNewWishlist();
+              }
+            }}
+            className="px-3.5 py-2.5 rounded-2xl bg-black hover:bg-zinc-800 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 active:scale-95 transition-all"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{sectionTab === 'projects' ? 'New BOM' : 'Add Wish'}</span>
+          </button>
+        )}
       </div>
 
       {/* SECTION 1: PROJECTS & BOM CREATOR */}
@@ -442,30 +599,98 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
                     <div className="px-4 pb-4 pt-3 border-t border-zinc-100 bg-zinc-50/70 space-y-4">
                       {/* Quick Actions Row */}
                       <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => onEditProject(project)}
-                          className="px-3 py-1.5 rounded-xl bg-black text-white text-xs font-bold flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> Edit / Add Parts
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => onEditProject(project)}
+                            className="px-3 py-1.5 rounded-xl bg-black text-white text-xs font-bold flex items-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Edit
+                          </button>
+
+                          {needed.some((b) => b.itemId) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                haptic.medium();
+                                onToggleProjectStockAllocation(project);
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition-all ${
+                                project.isStockAllocated
+                                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                                  : 'bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-900'
+                              }`}
+                              title={
+                                project.isStockAllocated
+                                  ? 'Restore deducted BOM stock back to Vault'
+                                  : 'Deduct needed BOM components from Vault stock'
+                              }
+                            >
+                              {project.isStockAllocated ? (
+                                <>
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Restore Stock</span>
+                                </>
+                              ) : (
+                                <>
+                                  <PackageCheck className="w-3.5 h-3.5" />
+                                  <span>Deduct Stock</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.medium();
+                              onDuplicateProject(project);
+                            }}
+                            className="p-1.5 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700"
+                            title="Duplicate Project BOM"
+                          >
+                            <CopyPlus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleExportPdf(project)}
-                            className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1"
+                            title="Export BOM PDF"
                           >
-                            <FileDown className="w-3.5 h-3.5" /> Export PDF
+                            <FileDown className="w-3.5 h-3.5" /> PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.medium();
+                              exportBomCsv(project, items);
+                              onCopySuccess(`Exported CSV BOM for "${project.name}"!`);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-800 text-xs font-bold flex items-center gap-1"
+                            title="Export BOM CSV"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
                           </button>
                           <button
                             type="button"
                             onClick={() => handleCopyBom(project)}
-                            className="px-3 py-1.5 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold flex items-center gap-1"
+                            className="p-1.5 rounded-xl bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700"
+                            title="Copy Markdown BOM"
                           >
-                            <Copy className="w-3.5 h-3.5" /> Copy
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
+
+                      {project.isStockAllocated && (
+                        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+                          <PackageCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Build started — needed inventory quantities were deducted from Vault.</span>
+                        </div>
+                      )}
 
                       {/* Needed Components List */}
                       <div className="space-y-2">
@@ -804,9 +1029,22 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
                     )}
 
                     {w.storeOrLink && (
-                      <p className="text-[11px] font-semibold text-zinc-500 truncate">
-                        Source: {w.storeOrLink}
-                      </p>
+                      <div className="text-[11px] font-semibold text-zinc-500 truncate flex items-center gap-1">
+                        <span>Source:</span>
+                        {isUrl(w.storeOrLink) ? (
+                          <a
+                            href={w.storeOrLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-zinc-900 underline inline-flex items-center gap-0.5 truncate"
+                          >
+                            <span>{normalizeStoreLabel(w.storeOrLink)}</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        ) : (
+                          <span>{w.storeOrLink}</span>
+                        )}
+                      </div>
                     )}
 
                     {/* Actions */}
@@ -845,6 +1083,131 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({
                           <span>Bought → Add to Vault</span>
                         </button>
                       )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION 3: UNIFIED ORDER LIST (GROUPED BY STORE) */}
+      {sectionTab === 'orders' && (
+        <div className="space-y-3">
+          {filteredOrderEntries.length > 0 && (
+            <div className="bg-zinc-950 text-white rounded-2xl p-3.5 flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">
+                  Combined Order Summary
+                </span>
+                <span className="text-sm font-extrabold">
+                  {filteredOrderEntries.length} items across {groupedOrders.length}{' '}
+                  {groupedOrders.length === 1 ? 'store' : 'stores'}
+                </span>
+              </div>
+              <span className="text-base font-black">
+                ${totalOrderEstimate.toFixed(2)}
+              </span>
+            </div>
+          )}
+
+          {groupedOrders.length === 0 ? (
+            <div className="text-center py-12 bg-zinc-50 rounded-3xl border border-zinc-200 p-6 space-y-2">
+              <ShoppingCart className="w-10 h-10 text-zinc-400 mx-auto" />
+              <h3 className="text-sm font-bold text-zinc-800">
+                Nothing to order right now
+              </h3>
+              <p className="text-xs text-zinc-500">
+                Low-stock alerts, pending Project BOM purchases, and active Wishlist parts will automatically appear here grouped by store.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {groupedOrders.map(([storeName, entries]) => {
+                const storeTotal = entries.reduce(
+                  (s, e) => s + (e.estimatedPrice ? e.estimatedPrice * e.quantity : 0),
+                  0
+                );
+                return (
+                  <div
+                    key={storeName}
+                    className="bg-white border border-zinc-200 rounded-3xl p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-xl bg-zinc-100 text-black flex items-center justify-center">
+                          <Store className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-extrabold text-zinc-900">
+                            {storeName}
+                          </h3>
+                          <span className="text-[10px] font-semibold text-zinc-500">
+                            {entries.length} {entries.length === 1 ? 'item' : 'items'}
+                          </span>
+                        </div>
+                      </div>
+                      {storeTotal > 0 && (
+                        <span className="text-xs font-black text-zinc-900 bg-zinc-100 px-2.5 py-1 rounded-full">
+                          ${storeTotal.toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      {entries.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="bg-zinc-50 border border-zinc-200 rounded-2xl p-3 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-zinc-200 text-zinc-800">
+                                {entry.source === 'low_stock'
+                                  ? 'Low Stock'
+                                  : entry.source === 'bom'
+                                    ? 'BOM'
+                                    : 'Wishlist'}
+                              </span>
+                              <span className="text-xs font-extrabold text-zinc-900 truncate">
+                                {entry.quantity}x {entry.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-[10px] text-zinc-500 font-semibold mt-0.5 flex-wrap">
+                              <span className="truncate">{entry.context}</span>
+                              {entry.estimatedPrice !== undefined && (
+                                <span>
+                                  • ${(entry.estimatedPrice * entry.quantity).toFixed(2)}
+                                </span>
+                              )}
+                              {isUrl(entry.storeOrLink) && (
+                                <a
+                                  href={entry.storeOrLink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-zinc-900 underline inline-flex items-center gap-0.5"
+                                >
+                                  <span>Link</span>
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.success();
+                              onReceiveOrderEntry(entry);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-black hover:bg-zinc-800 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-all"
+                          >
+                            <PackagePlus className="w-3.5 h-3.5" />
+                            <span>Receive</span>
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 );

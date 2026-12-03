@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { LoanRecord, LoanType } from '../types';
 import { haptic } from '../utils/haptics';
 import {
   getLocalISODate,
   getDueAndOverdueLoans,
   getNotificationPermission,
+  getEffectiveNotificationPermission,
   requestNotificationPermission,
   exportLoanCalendarReminder,
 } from '../services/notifications';
@@ -46,6 +47,10 @@ export const LoansScreen: React.FC<LoansScreenProps> = ({
   const [filterTab, setFilterTab] = useState<'active' | 'lend' | 'borrow' | 'returned'>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const [notifPerm, setNotifPerm] = useState(getNotificationPermission());
+
+  useEffect(() => {
+    getEffectiveNotificationPermission().then(setNotifPerm);
+  }, []);
 
   const today = getLocalISODate();
   const { dueToday, overdue } = useMemo(() => getDueAndOverdueLoans(loans), [loans]);

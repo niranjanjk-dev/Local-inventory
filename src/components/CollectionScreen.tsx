@@ -25,6 +25,9 @@ import {
   Sparkles,
   ArrowUpRight,
   Settings,
+  QrCode,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface CollectionScreenProps {
@@ -40,6 +43,7 @@ interface CollectionScreenProps {
   onAddCategory?: (category: Category) => void;
   onOpenLend?: () => void;
   onOpenSettings?: () => void;
+  onOpenQrScanner?: () => void;
 }
 
 export const CollectionScreen: React.FC<CollectionScreenProps> = ({
@@ -55,10 +59,12 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
   onAddCategory,
   onOpenLend,
   onOpenSettings,
+  onOpenQrScanner,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>(initialCategory || 'all');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
+  const [showAllComponents, setShowAllComponents] = useState(false);
   const [showSubModal, setShowSubModal] = useState(false);
   const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -184,8 +190,21 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
           </p>
         </div>
 
-        {/* Lend + View Mode & Settings */}
+        {/* Lend + QR Scan + View Mode & Settings */}
         <div className="flex items-center gap-1.5">
+          {onOpenQrScanner && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.medium();
+                onOpenQrScanner();
+              }}
+              className="w-9 h-9 rounded-2xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 flex items-center justify-center"
+              title="Scan QR Label"
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+          )}
           {onOpenLend && (
             <button
               type="button"
@@ -496,9 +515,40 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
             </div>
 
             <div className="pt-2 flex items-center justify-between border-t border-zinc-100">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
-                All Components ({filteredItems.length})
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.selection();
+                  setShowAllComponents((prev) => !prev);
+                }}
+                className={`w-full py-3 px-4 rounded-2xl border font-extrabold text-xs flex items-center justify-between transition-all active:scale-98 ${
+                  showAllComponents
+                    ? 'bg-black text-white border-black'
+                    : 'bg-zinc-50 hover:bg-zinc-100 text-zinc-900 border-zinc-200'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  {showAllComponents ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                  <span>
+                    {showAllComponents
+                      ? `Hide All Components`
+                      : `Show All (${items.length})`}
+                  </span>
+                </span>
+                <span
+                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                    showAllComponents
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white border border-zinc-200 text-zinc-600'
+                  }`}
+                >
+                  {showAllComponents ? 'Showing' : 'Hidden'}
+                </span>
+              </button>
             </div>
           </div>
         )
@@ -718,8 +768,9 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
         </div>
       )}
 
-      {/* Items Section: Grid or List */}
-      {filteredItems.length === 0 ? (
+      {/* Items Section: Only visible when inside a folder, searching, filtering, or Show All is toggled */}
+      {(Boolean(activeCategoryObj) || Boolean(searchQuery.trim()) || activeFiltersCount > 0 || showAllComponents) && (
+        filteredItems.length === 0 ? (
         <div className="py-12 text-center bg-white rounded-3xl border border-zinc-200 p-6 space-y-3">
           <EmptyBoxIllustration text="No items matched your search or filters." size={80} />
           <div>
@@ -948,7 +999,7 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
             );
           })}
         </div>
-      )}
+      ))}
     </div>
   );
 };
