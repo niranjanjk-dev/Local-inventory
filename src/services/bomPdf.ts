@@ -5,6 +5,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Project, VaultItem } from '../types';
 import { getLocalISODate } from './notifications';
+import { toPdfSafeText } from '../utils/pdfText';
 
 /**
  * Generates and exports a clean, structured A4 PDF Bill of Materials (BOM)
@@ -56,8 +57,9 @@ export async function exportProjectBomPdf(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
-  const titleLines = doc.splitTextToSize(project.name, contentWidth - 46);
-  doc.text(titleLines[0] || project.name, margin, 18.5);
+  const safeProjName = toPdfSafeText(project.name);
+  const titleLines = doc.splitTextToSize(safeProjName, contentWidth - 46);
+  doc.text(titleLines[0] || safeProjName, margin, 18.5);
 
   // Right status & date in header
   const statusLabel = project.status.replace('_', ' ').toUpperCase();
@@ -75,7 +77,7 @@ export async function exportProjectBomPdf(
     doc.setTextColor(82, 82, 91);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
-    const descLines = doc.splitTextToSize(project.description.trim(), contentWidth);
+    const descLines = doc.splitTextToSize(toPdfSafeText(project.description.trim()), contentWidth);
     doc.text(descLines, margin, cursorY);
     cursorY += descLines.length * 4.5 + 4;
   }
@@ -141,8 +143,8 @@ export async function exportProjectBomPdf(
       const vaultItem = b.itemId
         ? vaultItems.find((i) => i.id === b.itemId)
         : undefined;
-      const inStock = vaultItem ? String(vaultItem.quantity) : '—';
-      const location = vaultItem?.locationPath || '—';
+      const inStock = vaultItem ? String(vaultItem.quantity) : '-';
+      const location = vaultItem?.locationPath ? toPdfSafeText(vaultItem.locationPath) : '-';
       let readiness = 'Custom';
       if (vaultItem) {
         const diff = vaultItem.quantity - b.requiredQty;
@@ -150,7 +152,7 @@ export async function exportProjectBomPdf(
       }
       return [
         String(index + 1),
-        b.name,
+        toPdfSafeText(b.name),
         String(b.requiredQty),
         inStock,
         location,
@@ -227,15 +229,15 @@ export async function exportProjectBomPdf(
   } else {
     const buyRows = toBuy.map((b, index) => {
       const unitStr =
-        b.estimatedPrice !== undefined ? `$${b.estimatedPrice.toFixed(2)}` : '—';
+        b.estimatedPrice !== undefined ? `$${b.estimatedPrice.toFixed(2)}` : '-';
       const lineTotalStr =
         b.estimatedPrice !== undefined
           ? `$${(b.estimatedPrice * b.requiredQty).toFixed(2)}`
-          : '—';
-      const storeNotes = [b.storeOrLink, b.notes].filter(Boolean).join(' • ') || '—';
+          : '-';
+      const storeNotes = toPdfSafeText([b.storeOrLink, b.notes].filter(Boolean).join(' - ') || '-');
       return [
         String(index + 1),
-        b.name,
+        toPdfSafeText(b.name),
         String(b.requiredQty),
         unitStr,
         lineTotalStr,

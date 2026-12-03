@@ -5,6 +5,7 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { StorageLocation, VaultItem } from '../types';
 import { getLocalISODate } from './notifications';
+import { toPdfSafeText, fitPdfLine } from '../utils/pdfText';
 
 export function encodeLocationQr(locationId: string): string {
   return `involoc://loc/${locationId}`;
@@ -121,14 +122,20 @@ export async function exportLocationQrLabelsPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(24, 24, 27);
-    const titleLine = doc.splitTextToSize(loc.name, labelW - 6)[0] || loc.name;
+    const maxTextW = labelW - 6;
+    const titleLine = fitPdfLine(doc, loc.name, maxTextW);
     doc.text(titleLine, x + labelW / 2, y + 34.5, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
     doc.setTextColor(113, 113, 122);
-    const pathLine = doc.splitTextToSize(loc.path, labelW - 6)[0] || loc.path;
-    doc.text(pathLine, x + labelW / 2, y + 39.5, { align: 'center' });
+    const safePath = toPdfSafeText(loc.path);
+    const pathLines = doc.splitTextToSize(safePath, maxTextW) as string[];
+    const displayPath =
+      pathLines.length > 1
+        ? fitPdfLine(doc, safePath, maxTextW)
+        : fitPdfLine(doc, pathLines[0] || safePath, maxTextW);
+    doc.text(displayPath, x + labelW / 2, y + 39.5, { align: 'center' });
 
     const count = items.filter((i) => i.locationId === loc.id).length;
     doc.setFont('helvetica', 'bold');
@@ -171,18 +178,21 @@ export async function exportItemQrLabelPdf(item: VaultItem): Promise<void> {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(24, 24, 27);
-  const nameLines = doc.splitTextToSize(item.name, 33);
-  doc.text(nameLines.slice(0, 2), x + 43, y + 18);
+  const rightTextW = w - 46;
+  const nameLines = doc.splitTextToSize(toPdfSafeText(item.name), rightTextW) as string[];
+  const clampedNameLines = nameLines.slice(0, 2).map((line, i) =>
+    i === 1 && nameLines.length > 2 ? fitPdfLine(doc, `${line}...`, rightTextW) : fitPdfLine(doc, line, rightTextW)
+  );
+  doc.text(clampedNameLines, x + 43, y + 18);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(82, 82, 91);
   if (item.modelNumber) {
-    doc.text(`Part #: ${item.modelNumber}`, x + 43, y + 31);
+    doc.text(fitPdfLine(doc, `Part #: ${item.modelNumber}`, rightTextW), x + 43, y + 31);
   }
   if (item.locationPath) {
-    const locLine = doc.splitTextToSize(item.locationPath, 33)[0] || '';
-    doc.text(locLine, x + 43, y + 37);
+    doc.text(fitPdfLine(doc, item.locationPath, rightTextW), x + 43, y + 37);
   }
   doc.text(`Qty: ${item.quantity}`, x + 43, y + 44);
 
