@@ -15,6 +15,7 @@ import {
   X,
   Boxes,
   ArrowRight,
+  Settings,
 } from 'lucide-react';
 
 interface LocationsScreenProps {
@@ -26,6 +27,7 @@ interface LocationsScreenProps {
   onDeleteLocation: (id: string) => void;
   onSelectItem: (item: VaultItem) => void;
   onNavigateToCollection: (locationId: string) => void;
+  onOpenSettings?: () => void;
 }
 
 export const LocationsScreen: React.FC<LocationsScreenProps> = ({
@@ -37,6 +39,7 @@ export const LocationsScreen: React.FC<LocationsScreenProps> = ({
   onDeleteLocation,
   onSelectItem,
   onNavigateToCollection,
+  onOpenSettings,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -91,20 +94,35 @@ export const LocationsScreen: React.FC<LocationsScreenProps> = ({
           <p className="text-xs text-zinc-500 font-medium">Physical storage bins, shelves & drawers</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            haptic.medium();
-            setEditingLoc(null);
-            setNewLocName('');
-            setNewLocParentId('');
-            setNewLocDescription('');
-            setShowAddModal(true);
-          }}
-          className="px-3.5 py-2 bg-black hover:bg-zinc-800 active:scale-95 text-white font-bold text-xs rounded-2xl shadow-xs flex items-center gap-1.5 transition-all"
-        >
-          <Plus className="w-4 h-4 stroke-[2]" /> Add Location
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              setEditingLoc(null);
+              setNewLocName('');
+              setNewLocParentId('');
+              setNewLocDescription('');
+              setShowAddModal(true);
+            }}
+            className="px-3.5 py-2 bg-black hover:bg-zinc-800 active:scale-95 text-white font-bold text-xs rounded-2xl shadow-xs flex items-center gap-1.5 transition-all"
+          >
+            <Plus className="w-4 h-4 stroke-[2]" /> Add Location
+          </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.light();
+                onOpenSettings();
+              }}
+              className="w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center"
+              title="Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Search Bar */}

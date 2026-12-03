@@ -18,7 +18,13 @@ import {
   ArrowUpDown,
   Trash2,
   FolderPlus,
+  Folder,
+  FolderOpen,
+  ArrowLeft,
+  ChevronRight,
   Sparkles,
+  ArrowUpRight,
+  Settings,
 } from 'lucide-react';
 
 interface CollectionScreenProps {
@@ -32,6 +38,8 @@ interface CollectionScreenProps {
   onOpenAddCategory?: () => void;
   onDeleteCategory?: (id: string) => void;
   onAddCategory?: (category: Category) => void;
+  onOpenLend?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const CollectionScreen: React.FC<CollectionScreenProps> = ({
@@ -45,6 +53,8 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
   onOpenAddCategory,
   onDeleteCategory,
   onAddCategory,
+  onOpenLend,
+  onOpenSettings,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>(initialCategory || 'all');
@@ -174,38 +184,67 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
           </p>
         </div>
 
-        {/* View Mode & Filter buttons */}
-        <div className="flex items-center gap-1.5 bg-zinc-100 p-1 rounded-2xl border border-zinc-200">
-          <button
-            type="button"
-            onClick={() => {
-              haptic.selection();
-              setViewMode('grid');
-            }}
-            className={`p-1.5 rounded-xl transition-all ${
-              viewMode === 'grid'
-                ? 'bg-white text-zinc-900 font-bold border border-zinc-200'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-            title="Grid View"
-          >
-            <LayoutGrid className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              haptic.selection();
-              setViewMode('list');
-            }}
-            className={`p-1.5 rounded-xl transition-all ${
-              viewMode === 'list'
-                ? 'bg-white text-zinc-900 font-bold border border-zinc-200'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-            title="List View"
-          >
-            <List className="w-4 h-4" />
-          </button>
+        {/* Lend + View Mode & Settings */}
+        <div className="flex items-center gap-1.5">
+          {onOpenLend && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.medium();
+                onOpenLend();
+              }}
+              className="px-3 py-1.5 rounded-2xl bg-black hover:bg-zinc-800 text-white text-xs font-bold flex items-center gap-1 active:scale-95 transition-all"
+              title="Lend components"
+            >
+              <ArrowUpRight className="w-3.5 h-3.5" />
+              <span>Lend</span>
+            </button>
+          )}
+          <div className="flex items-center gap-1 bg-zinc-100 p-1 rounded-2xl border border-zinc-200">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.selection();
+                setViewMode('grid');
+              }}
+              className={`p-1.5 rounded-xl transition-all ${
+                viewMode === 'grid'
+                  ? 'bg-white text-zinc-900 font-bold border border-zinc-200'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+              title="Grid View"
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.selection();
+                setViewMode('list');
+              }}
+              className={`p-1.5 rounded-xl transition-all ${
+                viewMode === 'list'
+                  ? 'bg-white text-zinc-900 font-bold border border-zinc-200'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+              title="List View"
+            >
+              <List className="w-4 h-4" />
+            </button>
+          </div>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                haptic.light();
+                onOpenSettings();
+              }}
+              className="w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center"
+              title="Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -368,118 +407,157 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
         </div>
       )}
 
-      {/* Horizontal Category Filter Pills with "+ Add Category" button */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar -mx-5 px-5">
-        <button
-          type="button"
-          onClick={() => {
-            haptic.selection();
-            setActiveCategory('all');
-            setSelectedSubcategory('all');
-          }}
-          className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all ${
-            activeCategory === 'all'
-              ? 'bg-zinc-900 text-white'
-              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-          }`}
-        >
-          All ({items.length})
-        </button>
-
-        {topLevelCategories.map((cat) => {
-          const count = items.filter((i) => i.categoryId === cat.id).length;
-          const isSelected = activeCategory === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => {
-                haptic.selection();
-                setActiveCategory(cat.id);
-                setSelectedSubcategory('all');
-              }}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
-                isSelected
-                  ? 'bg-black text-white'
-                  : 'bg-white text-zinc-700 border border-zinc-200 hover:border-zinc-300'
-              }`}
-            >
-              <CategoryIcon
-                name={cat.icon}
-                className="w-3.5 h-3.5"
-                color={isSelected ? '#FFFFFF' : cat.color}
-              />
-              <span>{cat.name}</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                  isSelected ? 'bg-white/20 text-white' : 'bg-zinc-100 text-zinc-500'
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Quick Add Category Pill */}
-        {onOpenAddCategory && (
-          <button
-            type="button"
-            onClick={() => {
-              haptic.medium();
-              onOpenAddCategory();
-            }}
-            className="shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold flex items-center gap-1 border-2 border-dashed border-zinc-300 text-zinc-700 bg-zinc-50 hover:bg-zinc-100 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>Add Collection</span>
-          </button>
-        )}
-      </div>
-
-      {/* Active Collection Header & Sub-collections Bar */}
-      {activeCategoryObj && (
-        <div className="bg-white border-2 border-zinc-200 rounded-3xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border border-zinc-200 ${activeCategoryObj.color}`}
-              >
-                <CategoryIcon
-                  name={activeCategoryObj.icon}
-                  className="w-5 h-5"
-                />
+      {/* Folders View (Root) or Open Folder Breadcrumb + Subfolders */}
+      {!activeCategoryObj ? (
+        !searchQuery.trim() && activeFiltersCount === 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Folder className="w-4 h-4 text-zinc-700" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-zinc-600">
+                  Folders ({topLevelCategories.length})
+                </h2>
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-black text-zinc-900 truncate">
-                    {activeCategoryObj.name}
-                  </h2>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 shrink-0">
-                    {items.filter((i) => i.categoryId === activeCategoryObj.id).length} items
-                  </span>
-                </div>
-                {activeCategoryObj.description && (
-                  <p className="text-xs text-zinc-500 truncate">{activeCategoryObj.description}</p>
-                )}
-              </div>
+              {onOpenAddCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.medium();
+                    onOpenAddCategory();
+                  }}
+                  className="text-xs font-bold text-zinc-800 hover:text-black flex items-center gap-1"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>New Folder</span>
+                </button>
+              )}
             </div>
 
-            {/* Collection Actions */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {topLevelCategories.map((cat) => {
+                const count = items.filter((i) => i.categoryId === cat.id).length;
+                const subCount = categories.filter((c) => c.parentId === cat.id).length;
+
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      haptic.selection();
+                      setActiveCategory(cat.id);
+                      setSelectedSubcategory('all');
+                    }}
+                    className="group text-left active:scale-95 transition-transform flex flex-col"
+                  >
+                    {/* Folder Tab Lip */}
+                    <div className="w-14 h-2.5 bg-zinc-100 group-hover:bg-zinc-200 border border-b-0 border-zinc-200 rounded-t-lg -mb-px relative z-10 transition-colors" />
+                    {/* Folder Body */}
+                    <div className="w-full bg-white group-hover:bg-zinc-50 border border-zinc-200 group-hover:border-zinc-400 rounded-2xl folder-body p-3.5 flex flex-col justify-between min-h-[100px] transition-all">
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className={`w-9 h-9 rounded-xl border border-zinc-200 flex items-center justify-center shrink-0 ${cat.color}`}
+                        >
+                          <CategoryIcon name={cat.icon} className="w-4 h-4" />
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-zinc-300 group-hover:text-zinc-600 transition-colors" />
+                      </div>
+
+                      <div className="mt-2.5">
+                        <h3 className="text-xs sm:text-sm font-extrabold text-zinc-900 truncate">
+                          {cat.name}
+                        </h3>
+                        <p className="text-[11px] font-semibold text-zinc-500 mt-0.5 truncate">
+                          {count} {count === 1 ? 'item' : 'items'}
+                          {subCount > 0 ? ` · ${subCount} sub` : ''}
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* New Folder Card */}
+              {onOpenAddCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.medium();
+                    onOpenAddCategory();
+                  }}
+                  className="group text-left active:scale-95 transition-transform flex flex-col"
+                >
+                  <div className="w-14 h-2.5 bg-zinc-50 border border-dashed border-b-0 border-zinc-300 rounded-t-lg -mb-px relative z-10" />
+                  <div className="w-full bg-zinc-50 hover:bg-zinc-100 border border-dashed border-zinc-300 rounded-2xl folder-body p-3.5 flex flex-col items-center justify-center min-h-[100px] text-zinc-600 gap-1.5 transition-colors">
+                    <FolderPlus className="w-5 h-5" />
+                    <span className="text-xs font-extrabold">New Folder</span>
+                  </div>
+                </button>
+              )}
+            </div>
+
+            <div className="pt-2 flex items-center justify-between border-t border-zinc-100">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
+                All Components ({filteredItems.length})
+              </span>
+            </div>
+          </div>
+        )
+      ) : (
+        /* Open Folder View with Breadcrumb & Sub-folders */
+        <div className="space-y-3">
+          {/* Folder Breadcrumb Bar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.light();
+                  setActiveCategory('all');
+                  setSelectedSubcategory('all');
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-extrabold flex items-center gap-1 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Folders</span>
+              </button>
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.selection();
+                  setSelectedSubcategory('all');
+                }}
+                className={`text-xs font-extrabold truncate px-2 py-1 rounded-lg ${
+                  selectedSubcategory === 'all'
+                    ? 'bg-black text-white'
+                    : 'text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                {activeCategoryObj.name}
+              </button>
+              {selectedSubcategory !== 'all' && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <span className="text-xs font-extrabold bg-black text-white px-2 py-1 rounded-lg truncate">
+                    {selectedSubcategory}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   haptic.medium();
                   setShowSubModal(true);
                 }}
-                className="px-2.5 py-1.5 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-bold rounded-xl flex items-center gap-1 transition-colors"
-                title="Create Sub-collection"
+                className="px-2.5 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-bold rounded-xl flex items-center gap-1"
+                title="Create Subfolder"
               >
-                <FolderPlus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span className="hidden xs:inline">Sub-collection</span>
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">Subfolder</span>
               </button>
-
               {onDeleteCategory && (
                 <button
                   type="button"
@@ -487,8 +565,8 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
                     haptic.warning();
                     setCategoryToDelete(activeCategoryObj);
                   }}
-                  className="p-1.5 text-zinc-400 hover:text-black hover:bg-zinc-50 rounded-xl transition-colors"
-                  title="Remove this Collection"
+                  className="p-1.5 text-zinc-400 hover:text-black hover:bg-zinc-100 rounded-xl transition-colors"
+                  title="Remove this Folder"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -496,67 +574,57 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
             </div>
           </div>
 
-          {/* Sub-collection filter chips */}
-          <div className="pt-2 border-t border-zinc-100">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
-                Sub-collections
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  haptic.medium();
-                  setShowSubModal(true);
-                }}
-                className="text-[11px] font-bold text-zinc-700 hover:text-black flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3 stroke-[3]" /> Add
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  haptic.selection();
-                  setSelectedSubcategory('all');
-                }}
-                className={`px-3 py-1 rounded-xl text-xs font-bold shrink-0 transition-all ${
-                  selectedSubcategory === 'all'
-                    ? 'bg-zinc-900 text-white'
-                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                }`}
-              >
-                All
-              </button>
-
+          {/* Sub-folders Grid inside Open Folder */}
+          {currentSubcategories.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {currentSubcategories.map((sub) => {
                 const isSelected = selectedSubcategory === sub.name;
                 const subCount = items.filter(
                   (i) => i.categoryId === activeCategory && i.subcategory === sub.name
                 ).length;
+
                 return (
-                  <div key={sub.id} className="inline-flex items-center shrink-0">
+                  <div key={sub.id} className="relative group">
                     <button
                       type="button"
                       onClick={() => {
                         haptic.selection();
-                        setSelectedSubcategory(sub.name);
+                        setSelectedSubcategory(isSelected ? 'all' : sub.name);
                       }}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                        isSelected
-                          ? 'bg-black text-white'
-                          : 'bg-white text-zinc-700 border border-zinc-200 hover:bg-zinc-50'
-                      }`}
+                      className="w-full text-left active:scale-95 transition-transform flex flex-col"
                     >
-                      <CategoryIcon
-                        name={sub.icon}
-                        className="w-3 h-3"
-                        color={isSelected ? '#FFFFFF' : sub.color}
+                      <div
+                        className={`w-11 h-2 border border-b-0 rounded-t-md -mb-px relative z-10 ${
+                          isSelected
+                            ? 'bg-black border-black'
+                            : 'bg-zinc-100 border-zinc-200'
+                        }`}
                       />
-                      <span>{sub.name}</span>
-                      <span className="text-[10px] opacity-80">({subCount})</span>
+                      <div
+                        className={`w-full rounded-2xl folder-body border p-2.5 flex items-center gap-2 transition-all ${
+                          isSelected
+                            ? 'bg-black text-white border-black'
+                            : 'bg-white text-zinc-800 border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <FolderOpen className="w-4 h-4 shrink-0 text-white" />
+                        ) : (
+                          <Folder className="w-4 h-4 shrink-0 text-zinc-500" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold truncate">{sub.name}</p>
+                          <p
+                            className={`text-[10px] font-semibold ${
+                              isSelected ? 'text-zinc-300' : 'text-zinc-400'
+                            }`}
+                          >
+                            {subCount} {subCount === 1 ? 'item' : 'items'}
+                          </p>
+                        </div>
+                      </div>
                     </button>
+
                     {onDeleteCategory && (
                       <button
                         type="button"
@@ -565,7 +633,9 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
                           haptic.warning();
                           setCategoryToDelete(sub);
                         }}
-                        className="ml-1 p-1 text-zinc-300 hover:text-black"
+                        className={`absolute top-3.5 right-2 p-1 rounded-lg opacity-70 hover:opacity-100 ${
+                          isSelected ? 'text-zinc-300 hover:text-white' : 'text-zinc-400 hover:text-black'
+                        }`}
                         title={`Remove ${sub.name}`}
                       >
                         <Trash2 className="w-3 h-3" />
@@ -574,14 +644,8 @@ export const CollectionScreen: React.FC<CollectionScreenProps> = ({
                   </div>
                 );
               })}
-
-              {currentSubcategories.length === 0 && (
-                <span className="text-[11px] text-zinc-400 italic py-0.5">
-                  No sub-collections yet. Tap "+ Add" to create one.
-                </span>
-              )}
             </div>
-          </div>
+          )}
         </div>
       )}
 

@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 @layer base {
+  html, body, #root {
+    min-height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   }
@@ -124,4 +131,18 @@
 .hide-borders .border-l,
 .hide-borders .border-r {
   border-color: transparent !important;
+}
+
+/* Mobile Edge-to-Edge Safe Area Insets */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Folder card body corner so top-left connects cleanly to folder tab */
+.folder-body {
+  border-top-left-radius: 0px !important;
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Layers, Plus, MapPin, Settings } from 'lucide-react';
+import { Home, Layers, Plus, MapPin, ClipboardList } from 'lucide-react';
 import { NavigationTab } from '../types';
 import { haptic } from '../utils/haptics';
 
@@ -7,12 +7,14 @@ interface BottomNavigationProps {
   currentTab: NavigationTab;
   onTabChange: (tab: NavigationTab) => void;
   lowStockCount?: number;
+  projectsBadgeCount?: number;
 }
 
 export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   currentTab,
   onTabChange,
   lowStockCount = 0,
+  projectsBadgeCount = 0,
 }) => {
   const handleSelect = (tab: NavigationTab) => {
     if (tab === 'add') {
@@ -26,7 +28,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   return (
     <nav
       id="bottom-navigation-bar"
-      className="sticky bottom-0 z-40 w-full bg-white/95 backdrop-blur-md border-t border-zinc-200/90 px-3 pt-1.5 pb-safe pb-3 shrink-0 rounded-t-3xl shadow-lg"
+      className="sticky bottom-0 z-40 w-full bg-white/95 backdrop-blur-md border-t border-zinc-200/90 px-2 pt-1.5 pb-safe shrink-0"
     >
       <div className="flex items-center justify-around relative max-w-md mx-auto">
         {/* Home */}
@@ -90,6 +92,30 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
           <span className="text-[10px] font-semibold text-black mt-0.5">Add</span>
         </div>
 
+        {/* Projects (BOM & Wishlist) */}
+        <button
+          id="nav-tab-projects"
+          type="button"
+          onClick={() => handleSelect('projects')}
+          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-2xl relative transition-all duration-150 active:scale-90 ${
+            currentTab === 'projects'
+              ? 'text-black font-semibold'
+              : 'text-zinc-400 hover:text-zinc-600'
+          }`}
+        >
+          <div
+            className={`p-1.5 rounded-2xl relative transition-all ${
+              currentTab === 'projects' ? 'bg-zinc-100 text-black' : ''
+            }`}
+          >
+            <ClipboardList className="w-5 h-5 stroke-[2]" />
+            {projectsBadgeCount > 0 && (
+              <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-zinc-900 rounded-full ring-2 ring-white" />
+            )}
+          </div>
+          <span className="text-[11px] mt-0.5 tracking-tight">Projects</span>
+        </button>
+
         {/* Locations */}
         <button
           id="nav-tab-locations"
@@ -109,27 +135,6 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
             <MapPin className="w-5 h-5 stroke-[2]" />
           </div>
           <span className="text-[11px] mt-0.5 tracking-tight">Locations</span>
-        </button>
-
-        {/* Settings */}
-        <button
-          id="nav-tab-settings"
-          type="button"
-          onClick={() => handleSelect('settings')}
-          className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition-all duration-150 active:scale-90 ${
-            currentTab === 'settings'
-              ? 'text-black font-semibold'
-              : 'text-zinc-400 hover:text-zinc-600'
-          }`}
-        >
-          <div
-            className={`p-1.5 rounded-2xl transition-all ${
-              currentTab === 'settings' ? 'bg-zinc-100 text-black' : ''
-            }`}
-          >
-            <Settings className="w-5 h-5 stroke-[2]" />
-          </div>
-          <span className="text-[11px] mt-0.5 tracking-tight">Settings</span>
         </button>
       </div>
     </nav>

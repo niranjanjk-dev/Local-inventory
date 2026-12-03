@@ -11,8 +11,8 @@ interface AndroidFrameProps {
  */
 export const AndroidFrame: React.FC<AndroidFrameProps> = ({ children }) => {
   return (
-    <div className="min-h-screen bg-zinc-100 flex justify-center w-full">
-      <div className="w-full max-w-lg min-h-screen bg-white sm:border-x sm:border-zinc-200/90 shadow-sm flex flex-col relative">
+    <div className="min-h-dvh bg-white sm:bg-zinc-100 flex justify-center w-full">
+      <div className="w-full sm:max-w-lg min-h-dvh bg-white sm:border-x sm:border-zinc-200/90 sm:shadow-sm flex flex-col relative pt-safe">
         {children}
       </div>
     </div>

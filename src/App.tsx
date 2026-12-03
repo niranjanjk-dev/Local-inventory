@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { VaultItem, Category, StorageLocation, NavigationTab } from './types';
+import {
+  VaultItem,
+  Category,
+  StorageLocation,
+  NavigationTab,
+  LoanRecord,
+  LoanType,
+  Project,
+  ProjectBomItem,
+  WishlistItem,
+} from './types';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -13,6 +23,15 @@ import {
   getAllLocations,
   saveLocation,
   deleteLocation,
+  getAllLoans,
+  saveLoan,
+  deleteLoan,
+  getAllProjects,
+  saveProject,
+  deleteProject,
+  getAllWishlist,
+  saveWishlistItem,
+  deleteWishlistItem,
   exportVaultData,
   importVaultData,
   resetToSampleData,
@@ -23,21 +42,31 @@ import { AndroidFrame } from './components/AndroidFrame';
 import { BottomNavigation } from './components/BottomNavigation';
 import { HomeScreen } from './components/HomeScreen';
 import { CollectionScreen } from './components/CollectionScreen';
-import { AddItemModal } from './components/AddItemModal';
+import { AddItemModal, AddItemPrefill } from './components/AddItemModal';
 import { ItemDetailModal } from './components/ItemDetailModal';
 import { LocationsScreen } from './components/LocationsScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { AddCategoryModal } from './components/AddCategoryModal';
+import { LoansScreen } from './components/LoansScreen';
+import { LendBorrowModal } from './components/LendBorrowModal';
+import { ProjectsScreen } from './components/ProjectsScreen';
+import { BomCreatorModal } from './components/BomCreatorModal';
+import { WishlistModal } from './components/WishlistModal';
 import { VaultyMascot } from './components/CuteIllustrations';
 import { ThemeConfig, getSavedTheme, saveTheme, applyThemeToDOM } from './utils/theme';
 import { scanItemWithAI } from './services/aiScan';
 import { getOpenRouterApiKey } from './utils/apiKey';
+import { checkAndNotifyDueLoans, getDueAndOverdueLoans } from './services/notifications';
+import { SAMPLE_IMAGES } from './data/sampleData';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function App() {
   const [items, setItems] = useState<VaultItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [locations, setLocations] = useState<StorageLocation[]>([]);
+  const [loans, setLoans] = useState<LoanRecord[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<ThemeConfig>(getSavedTheme);
 
@@ -56,9 +85,27 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState<VaultItem | null>(null);
   const [modalItemsContext, setModalItemsContext] = useState<VaultItem[] | null>(null);
   const [editingItem, setEditingItem] = useState<VaultItem | null>(null);
+  const [addItemPrefill, setAddItemPrefill] = useState<AddItemPrefill | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
   const [collectionFilterCategory, setCollectionFilterCategory] = useState<string | undefined>();
+
+  const [loanModalState, setLoanModalState] = useState<{
+    open: boolean;
+    type: LoanType;
+    preselectedItem?: VaultItem | null;
+    editingLoan?: LoanRecord | null;
+  }>({ open: false, type: 'lend' });
+
+  const [bomModalState, setBomModalState] = useState<{
+    open: boolean;
+    editingProject?: Project | null;
+  }>({ open: false });
+
+  const [wishlistModalState, setWishlistModalState] = useState<{
+    open: boolean;
+    editingItem?: WishlistItem | null;
+  }>({ open: false });
 
   const handleSelectItem = (item: VaultItem, list?: VaultItem[]) => {
     setSelectedItem(item);
@@ -80,14 +127,27 @@ export default function App() {
   // Reload data from IndexedDB
   const reloadData = useCallback(async () => {
     try {
-      const [fetchedItems, fetchedCategories, fetchedLocations] = await Promise.all([
+      const [
+        fetchedItems,
+        fetchedCategories,
+        fetchedLocations,
+        fetchedLoans,
+        fetchedProjects,
+        fetchedWishlist,
+      ] = await Promise.all([
         getAllItems(),
         getAllCategories(),
         getAllLocations(),
+        getAllLoans(),
+        getAllProjects(),
+        getAllWishlist(),
       ]);
       setItems(fetchedItems);
       setCategories(fetchedCategories);
       setLocations(fetchedLocations);
+      setLoans(fetchedLoans);
+      setProjects(fetchedProjects);
+      setWishlist(fetchedWishlist);
     } catch (err) {
       console.error('Error loading vault data from IndexedDB:', err);
       showToast('Error loading local storage data', 'error');
@@ -100,12 +160,51 @@ export default function App() {
     reloadData();
   }, [reloadData]);
 
+  // Check for return-date notifications on load, visibility focus, and periodic tick
+  useEffect(() => {
+    if (loading || loans.length === 0) return;
+
+    const runCheck = async () => {
+      try {
+        const newlyAlerted = await checkAndNotifyDueLoans(loans, saveLoan);
+        if (newlyAlerted.length > 0) {
+          const refreshed = await getAllLoans();
+          setLoans(refreshed);
+          const first = newlyAlerted[0];
+          showToast(
+            newlyAlerted.length === 1
+              ? `Return reminder: ${first.personName} (${first.items.map((i) => i.name).join(', ')})`
+              : `${newlyAlerted.length} return reminders due today!`,
+            'error'
+          );
+        }
+      } catch (err) {
+        console.error('Return notification check failed:', err);
+      }
+    };
+
+    runCheck();
+    const interval = setInterval(runCheck, 60000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loading, loans]);
+
   // Handle Bottom Nav click
   const handleTabChange = (tab: NavigationTab) => {
     if (tab === 'add') {
       setEditingItem(null);
+      setAddItemPrefill(null);
       setIsAddModalOpen(true);
     } else {
+      if (tab === 'collection') {
+        setCollectionFilterCategory(undefined);
+      }
       setCurrentTab(tab);
     }
   };
@@ -423,9 +522,257 @@ export default function App() {
     setCurrentTab('collection');
   };
 
+  // Shared helper to adjust Vault stock when lending/returning/deleting loans
+  const applyLoanStockAdjustment = async (
+    loan: LoanRecord,
+    direction: 1 | -1
+  ) => {
+    const currentItems = await getAllItems();
+    const now = Date.now();
+    for (const entry of loan.items) {
+      if (!entry.itemId) continue;
+      const target = currentItems.find((i) => i.id === entry.itemId);
+      if (!target) continue;
+      const nextQty = Math.max(0, target.quantity + direction * entry.quantity);
+      await saveItem({
+        ...target,
+        quantity: nextQty,
+        updatedAt: now,
+        lastUsedAt: direction < 0 ? now : target.lastUsedAt,
+      });
+    }
+  };
+
+  // Borrow & Lend CRUD
+  const handleSaveLoan = async (
+    loanToSave: LoanRecord,
+    options?: { addToVaultIfBorrowed?: boolean }
+  ) => {
+    try {
+      const prevLoan = loanModalState.editingLoan;
+
+      // Reverse previous active stock adjustment when editing
+      if (prevLoan && prevLoan.status === 'active') {
+        if (prevLoan.type === 'lend') {
+          await applyLoanStockAdjustment(prevLoan, 1);
+        } else if (prevLoan.type === 'borrow' && prevLoan.addedToInventory) {
+          await applyLoanStockAdjustment(prevLoan, -1);
+        }
+      }
+
+      let finalLoan = { ...loanToSave };
+
+      if (finalLoan.status === 'active') {
+        if (finalLoan.type === 'lend') {
+          await applyLoanStockAdjustment(finalLoan, -1);
+        } else if (finalLoan.type === 'borrow' && options?.addToVaultIfBorrowed) {
+          const currentItems = await getAllItems();
+          const now = Date.now();
+          const updatedEntries = [];
+
+          for (const entry of finalLoan.items) {
+            if (entry.itemId) {
+              const existing = currentItems.find((i) => i.id === entry.itemId);
+              if (existing) {
+                await saveItem({
+                  ...existing,
+                  quantity: existing.quantity + entry.quantity,
+                  updatedAt: now,
+                });
+              }
+              updatedEntries.push(entry);
+            } else {
+              const newItemId = `item_borrow_${now}_${Math.random().toString(36).slice(2, 6)}`;
+              const newVaultItem: VaultItem = {
+                id: newItemId,
+                name: entry.name,
+                images: [SAMPLE_IMAGES.arduino],
+                categoryId: categories[0]?.id || 'cat_misc',
+                quantity: entry.quantity,
+                tags: ['borrowed'],
+                notes: `Borrowed from ${finalLoan.personName}${finalLoan.personContact ? ` (${finalLoan.personContact})` : ''}`,
+                isFavorite: false,
+                createdAt: now,
+                updatedAt: now,
+              };
+              await saveItem(newVaultItem);
+              updatedEntries.push({ ...entry, itemId: newItemId });
+            }
+          }
+          finalLoan = { ...finalLoan, items: updatedEntries, addedToInventory: true };
+        }
+      }
+
+      await saveLoan(finalLoan);
+      await reloadData();
+      setLoanModalState({ open: false, type: 'lend' });
+      showToast(
+        prevLoan
+          ? 'Loan record updated!'
+          : finalLoan.type === 'lend'
+            ? `Lent to ${finalLoan.personName}`
+            : `Borrowed from ${finalLoan.personName}`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save borrow/lend record', 'error');
+    }
+  };
+
+  const handleMarkLoanReturned = async (loan: LoanRecord) => {
+    if (loan.status === 'returned') return;
+    try {
+      if (loan.type === 'lend') {
+        await applyLoanStockAdjustment(loan, 1);
+      } else if (loan.type === 'borrow' && loan.addedToInventory) {
+        await applyLoanStockAdjustment(loan, -1);
+      }
+      await saveLoan({
+        ...loan,
+        status: 'returned',
+        returnedAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await reloadData();
+      showToast(`Marked returned from ${loan.personName}!`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update loan status', 'error');
+    }
+  };
+
+  const handleDeleteLoan = async (loan: LoanRecord) => {
+    try {
+      if (loan.status === 'active') {
+        if (loan.type === 'lend') {
+          await applyLoanStockAdjustment(loan, 1);
+        } else if (loan.type === 'borrow' && loan.addedToInventory) {
+          await applyLoanStockAdjustment(loan, -1);
+        }
+      }
+      await deleteLoan(loan.id);
+      await reloadData();
+      showToast('Record removed');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to delete record', 'error');
+    }
+  };
+
+  // Projects & BOM CRUD
+  const handleSaveProject = async (project: Project) => {
+    try {
+      await saveProject(project);
+      await reloadData();
+      setBomModalState({ open: false });
+      showToast(`Project "${project.name}" saved!`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save project BOM', 'error');
+    }
+  };
+
+  const handleDeleteProject = async (project: Project) => {
+    try {
+      await deleteProject(project.id);
+      await reloadData();
+      showToast(`Removed project "${project.name}"`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to delete project', 'error');
+    }
+  };
+
+  const handleSaveToWishlistFromBom = async (
+    bomItem: ProjectBomItem,
+    project: Project
+  ) => {
+    try {
+      const now = Date.now();
+      const wish: WishlistItem = {
+        id: `wish_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: bomItem.name,
+        details: bomItem.notes,
+        reason: `Required for project: ${project.name}`,
+        quantity: bomItem.requiredQty,
+        estimatedPrice: bomItem.estimatedPrice,
+        priority: 'medium',
+        projectId: project.id,
+        storeOrLink: bomItem.storeOrLink,
+        isPurchased: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveWishlistItem(wish);
+
+      const updatedProject: Project = {
+        ...project,
+        bomItems: project.bomItems.map((b) =>
+          b.id === bomItem.id ? { ...b, wishlistItemId: wish.id } : b
+        ),
+        updatedAt: now,
+      };
+      await saveProject(updatedProject);
+      await reloadData();
+      showToast(`Added "${bomItem.name}" to Wishlist!`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to add to wishlist', 'error');
+    }
+  };
+
+  // Wishlist CRUD
+  const handleSaveWishlistItem = async (item: WishlistItem) => {
+    try {
+      await saveWishlistItem(item);
+      await reloadData();
+      setWishlistModalState({ open: false });
+      showToast(`Saved "${item.name}" to Wishlist!`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to save wishlist item', 'error');
+    }
+  };
+
+  const handleDeleteWishlistItem = async (item: WishlistItem) => {
+    try {
+      await deleteWishlistItem(item.id);
+      await reloadData();
+      showToast(`Removed "${item.name}" from Wishlist`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to delete wishlist item', 'error');
+    }
+  };
+
+  const handleToggleWishlistPurchased = async (item: WishlistItem) => {
+    try {
+      const nextPurchased = !item.isPurchased;
+      await saveWishlistItem({
+        ...item,
+        isPurchased: nextPurchased,
+        purchasedAt: nextPurchased ? Date.now() : undefined,
+        updatedAt: Date.now(),
+      });
+      await reloadData();
+      showToast(
+        nextPurchased
+          ? `Marked "${item.name}" as bought!`
+          : `Moved "${item.name}" back to wishlist`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update wishlist item', 'error');
+    }
+  };
+
   const lowStockCount = items.filter(
     (i) => i.minQuantity !== undefined && i.quantity <= i.minQuantity
   ).length;
+
+  const { dueToday, overdue } = getDueAndOverdueLoans(loans);
+  const dueLoansCount = dueToday.length + overdue.length;
+  const activeLoansCount = loans.filter((l) => l.status === 'active').length;
 
   return (
     <AndroidFrame>
@@ -460,6 +807,9 @@ export default function App() {
             <HomeScreen
               items={items}
               categories={categories}
+              loans={loans}
+              projects={projects}
+              wishlist={wishlist}
               onSelectItem={handleSelectItem}
               onNavigateTab={handleTabChange}
               onSelectCategory={(catId) => {
@@ -468,6 +818,9 @@ export default function App() {
               }}
               onUpdateQuantity={handleUpdateQuantity}
               onOpenAddCategory={() => setIsAddCategoryModalOpen(true)}
+              onOpenLendBorrow={(type) =>
+                setLoanModalState({ open: true, type, preselectedItem: null })
+              }
             />
           )}
 
@@ -481,11 +834,70 @@ export default function App() {
               onUpdateQuantity={handleUpdateQuantity}
               onAddNew={() => {
                 setEditingItem(null);
+                setAddItemPrefill(null);
                 setIsAddModalOpen(true);
               }}
               onOpenAddCategory={() => setIsAddCategoryModalOpen(true)}
               onDeleteCategory={handleDeleteCategory}
               onAddCategory={handleAddCategory}
+              onOpenLend={() =>
+                setLoanModalState({ open: true, type: 'lend', preselectedItem: null })
+              }
+              onOpenSettings={() => setCurrentTab('settings')}
+            />
+          )}
+
+          {currentTab === 'projects' && (
+            <ProjectsScreen
+              items={items}
+              categories={categories}
+              projects={projects}
+              wishlist={wishlist}
+              activeLoansCount={activeLoansCount}
+              onOpenNewProject={() =>
+                setBomModalState({ open: true, editingProject: null })
+              }
+              onEditProject={(project) =>
+                setBomModalState({ open: true, editingProject: project })
+              }
+              onDeleteProject={handleDeleteProject}
+              onUpdateProject={handleSaveProject}
+              onOpenNewWishlist={() =>
+                setWishlistModalState({ open: true, editingItem: null })
+              }
+              onEditWishlist={(item) =>
+                setWishlistModalState({ open: true, editingItem: item })
+              }
+              onDeleteWishlist={handleDeleteWishlistItem}
+              onToggleWishlistPurchased={handleToggleWishlistPurchased}
+              onAddPurchasedToVault={(prefill) => {
+                setEditingItem(null);
+                setAddItemPrefill(prefill);
+                setIsAddModalOpen(true);
+              }}
+              onSaveToWishlistFromBom={handleSaveToWishlistFromBom}
+              onOpenLoans={() => setCurrentTab('loans')}
+              onOpenSettings={() => setCurrentTab('settings')}
+              onCopySuccess={(msg) => showToast(msg)}
+            />
+          )}
+
+          {currentTab === 'loans' && (
+            <LoansScreen
+              loans={loans}
+              onBack={() => setCurrentTab('home')}
+              onOpenNewLoan={(type) =>
+                setLoanModalState({ open: true, type, preselectedItem: null })
+              }
+              onEditLoan={(loan) =>
+                setLoanModalState({
+                  open: true,
+                  type: loan.type,
+                  editingLoan: loan,
+                })
+              }
+              onMarkReturned={handleMarkLoanReturned}
+              onDeleteLoan={handleDeleteLoan}
             />
           )}
 
@@ -499,6 +911,7 @@ export default function App() {
               onDeleteLocation={handleDeleteLocation}
               onSelectItem={handleSelectItem}
               onNavigateToCollection={handleNavigateToCollectionWithLocation}
+              onOpenSettings={() => setCurrentTab('settings')}
             />
           )}
 
@@ -525,6 +938,7 @@ export default function App() {
         currentTab={currentTab}
         onTabChange={handleTabChange}
         lowStockCount={lowStockCount}
+        projectsBadgeCount={dueLoansCount}
       />
 
       {/* Add / Edit Item Modal */}
@@ -533,10 +947,15 @@ export default function App() {
           categories={categories}
           locations={locations}
           initialItem={editingItem}
-          onSave={handleSaveItem}
+          prefill={addItemPrefill}
+          onSave={(itemToSave, bgImg) => {
+            setAddItemPrefill(null);
+            handleSaveItem(itemToSave, bgImg);
+          }}
           onClose={() => {
             setIsAddModalOpen(false);
             setEditingItem(null);
+            setAddItemPrefill(null);
           }}
           onAddCategory={handleAddCategory}
         />
@@ -565,6 +984,51 @@ export default function App() {
             setModalItemsContext(null);
             setCurrentTab('locations');
           }}
+          onLendItem={(item) => {
+            setSelectedItem(null);
+            setModalItemsContext(null);
+            setLoanModalState({
+              open: true,
+              type: 'lend',
+              preselectedItem: item,
+            });
+          }}
+        />
+      )}
+
+      {/* Lend / Borrow Modal */}
+      {loanModalState.open && (
+        <LendBorrowModal
+          items={items}
+          categories={categories}
+          initialType={loanModalState.type}
+          preselectedItem={loanModalState.preselectedItem}
+          editingLoan={loanModalState.editingLoan}
+          onSave={handleSaveLoan}
+          onClose={() => setLoanModalState({ open: false, type: 'lend' })}
+        />
+      )}
+
+      {/* Project BOM Creator Modal */}
+      {bomModalState.open && (
+        <BomCreatorModal
+          items={items}
+          categories={categories}
+          wishlist={wishlist}
+          editingProject={bomModalState.editingProject}
+          onSave={handleSaveProject}
+          onClose={() => setBomModalState({ open: false })}
+        />
+      )}
+
+      {/* Wishlist Item Modal */}
+      {wishlistModalState.open && (
+        <WishlistModal
+          categories={categories}
+          projects={projects}
+          editingItem={wishlistModalState.editingItem}
+          onSave={handleSaveWishlistItem}
+          onClose={() => setWishlistModalState({ open: false })}
         />
       )}
 

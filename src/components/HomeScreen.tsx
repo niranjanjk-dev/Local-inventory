@@ -1,29 +1,38 @@
 import React from 'react';
-import { VaultItem, Category, NavigationTab } from '../types';
+import { VaultItem, Category, NavigationTab, LoanRecord, LoanType, Project, WishlistItem } from '../types';
 import { VaultyMascot, EmptyBoxIllustration } from './CuteIllustrations';
 import { CategoryIcon } from './CategoryIcon';
-import { Plus, AlertTriangle, ArrowRight, MapPin, Sparkles } from 'lucide-react';
+import { Plus, AlertTriangle, ArrowRight, MapPin, Sparkles, ArrowUpRight, ArrowDownLeft, BellRing, ClipboardList, Heart, Settings } from 'lucide-react';
 import { getPhotoUrl } from '../utils/fileSystem';
 import { haptic } from '../utils/haptics';
+import { getDueAndOverdueLoans } from '../services/notifications';
 
 interface HomeScreenProps {
   items: VaultItem[];
   categories: Category[];
+  loans: LoanRecord[];
+  projects: Project[];
+  wishlist: WishlistItem[];
   onSelectItem: (item: VaultItem) => void;
   onNavigateTab: (tab: NavigationTab) => void;
   onSelectCategory: (categoryId: string) => void;
   onUpdateQuantity: (item: VaultItem, delta: number) => void;
   onOpenAddCategory: () => void;
+  onOpenLendBorrow: (type: LoanType) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   items,
   categories,
+  loans,
+  projects,
+  wishlist,
   onSelectItem,
   onNavigateTab,
   onSelectCategory,
   onUpdateQuantity,
   onOpenAddCategory,
+  onOpenLendBorrow,
 }) => {
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -39,6 +48,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     (item) => item.minQuantity !== undefined && item.quantity <= item.minQuantity
   );
   const recentlyAddedItems = [...items].sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
+  const activeLoans = loans.filter((l) => l.status === 'active');
+  const { dueToday, overdue } = getDueAndOverdueLoans(loans);
+  const dueOrOverdueCount = dueToday.length + overdue.length;
+  const unpurchasedWishlistCount = wishlist.filter((w) => !w.isPurchased).length;
 
   return (
     <div className="px-5 pt-3 pb-8 space-y-6">
@@ -46,7 +59,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <div className="flex items-center justify-between pt-2">
         <div>
           <h1 className="text-2xl font-bold text-zinc-900 tracking-tight font-display">LocalInventory</h1>
-          <p className="text-xs text-zinc-500 font-medium">Inventory Manager</p>
+          <p className="text-xs text-zinc-500 font-medium">
+            {totalItemsCount} items · {totalUnits} pieces in stock
+          </p>
         </div>
 
         <button
@@ -55,33 +70,127 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             haptic.light();
             onNavigateTab('settings');
           }}
-          className="text-xs font-semibold text-zinc-600 hover:text-black transition-colors"
+          className="px-3 py-1.5 rounded-full bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-700 hover:text-black flex items-center gap-1.5 transition-colors"
         >
-          Settings
+          <Settings className="w-3.5 h-3.5" />
+          <span>Settings</span>
         </button>
       </div>
 
-      {/* Hero Stats Minimal */}
-      <div className="py-4">
-        <div className="flex flex-col items-center justify-center text-center">
-          <span className="text-[11px] uppercase font-bold tracking-widest text-zinc-400 mb-2">
-            Total Items
-          </span>
-          <div className="text-[7rem] leading-none font-medium tracking-tighter text-zinc-950 font-display">
-            {totalItemsCount.toString().padStart(2, '0')}
+      {/* Instant Primary Actions right on launch: Add & Lend */}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              onNavigateTab('add');
+            }}
+            className="p-4 rounded-3xl bg-black hover:bg-zinc-800 active:scale-95 text-white flex flex-col items-start justify-between min-h-[104px] transition-all text-left"
+          >
+            <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center">
+              <Plus className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <div className="mt-3">
+              <span className="text-sm font-extrabold block leading-tight">Add Component</span>
+              <span className="text-[11px] text-zinc-400 font-medium">Photo, AI scan or manual</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              onOpenLendBorrow('lend');
+            }}
+            className="p-4 rounded-3xl bg-zinc-900 hover:bg-zinc-800 active:scale-95 text-white flex flex-col items-start justify-between min-h-[104px] transition-all text-left"
+          >
+            <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center">
+              <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <div className="mt-3">
+              <span className="text-sm font-extrabold block leading-tight">Lend Component</span>
+              <span className="text-[11px] text-zinc-400 font-medium">
+                {activeLoans.length > 0 ? `${activeLoans.length} active loans` : 'Track return date'}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        {/* Fast Secondary Shortcuts */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.medium();
+              onOpenLendBorrow('borrow');
+            }}
+            className="py-2.5 px-2.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 active:scale-95 text-zinc-900 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+          >
+            <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Borrow</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.selection();
+              onNavigateTab('loans');
+            }}
+            className="py-2.5 px-2.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 active:scale-95 text-zinc-900 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+          >
+            <BellRing className="w-3.5 h-3.5 shrink-0" />
+            <span>Loans ({activeLoans.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.selection();
+              onNavigateTab('projects');
+            }}
+            className="py-2.5 px-2.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 active:scale-95 text-zinc-900 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+          >
+            <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+            <span>Projects ({projects.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Stats & Alerts */}
+      <div className="space-y-2.5">
+        <div className="bg-zinc-50 border border-zinc-200 rounded-3xl px-4 py-3.5 flex items-center justify-between">
+          <div>
+            <span className="text-[10px] uppercase font-bold tracking-widest text-zinc-400 block">
+              Vault Overview
+            </span>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-3xl font-bold tracking-tight text-zinc-950 font-display">
+                {totalItemsCount.toString().padStart(2, '0')}
+              </span>
+              <span className="text-xs text-zinc-500 font-semibold">
+                items · {totalUnits} total units
+              </span>
+            </div>
           </div>
-          <p className="text-sm text-zinc-500 font-medium mt-4">
-            {totalUnits} pieces currently in stock
-          </p>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.selection();
+              onNavigateTab('projects');
+            }}
+            className="px-3 py-1.5 rounded-full bg-white border border-zinc-200 text-xs font-bold text-zinc-700 flex items-center gap-1.5"
+          >
+            <Heart className="w-3.5 h-3.5" />
+            <span>{unpurchasedWishlistCount} Wishlist</span>
+          </button>
         </div>
 
         {/* Low Stock Warning Pill inside banner if any */}
         {lowStockItems.length > 0 && (
-          <div className="mt-8 bg-zinc-950 rounded-2xl p-4 flex items-center justify-between">
+          <div className="bg-zinc-950 rounded-2xl p-3.5 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
               <div>
-                <p className="text-sm font-medium text-white">
+                <p className="text-xs font-bold text-white">
                   {lowStockItems.length} {lowStockItems.length === 1 ? 'item needs' : 'items need'} restocking
                 </p>
               </div>
@@ -92,9 +201,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 haptic.selection();
                 onNavigateTab('collection');
               }}
-              className="text-xs font-semibold text-white/70 hover:text-white transition-colors bg-white/10 px-3 py-1.5 rounded-full"
+              className="text-xs font-semibold text-white/80 hover:text-white transition-colors bg-white/10 px-3 py-1 rounded-full"
             >
               Review
+            </button>
+          </div>
+        )}
+
+        {/* Due / Overdue Loan Return Alert */}
+        {dueOrOverdueCount > 0 && (
+          <div className="bg-zinc-900 text-white rounded-2xl p-3.5 flex items-center justify-between gap-2 border border-zinc-800">
+            <div className="flex items-center gap-3 min-w-0">
+              <BellRing className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white truncate">
+                  {dueOrOverdueCount} return {dueOrOverdueCount === 1 ? 'reminder' : 'reminders'} due
+                </p>
+                <p className="text-[11px] text-zinc-400 truncate">
+                  {overdue.length > 0 ? `${overdue.length} overdue` : ''}
+                  {overdue.length > 0 && dueToday.length > 0 ? ' • ' : ''}
+                  {dueToday.length > 0 ? `${dueToday.length} due today` : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.selection();
+                onNavigateTab('loans');
+              }}
+              className="text-xs font-bold text-black bg-white hover:bg-zinc-200 px-3 py-1 rounded-full shrink-0"
+            >
+              View
             </button>
           </div>
         )}

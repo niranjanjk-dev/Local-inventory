@@ -25,10 +25,19 @@ import {
 } from 'lucide-react';
 import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
 
+export interface AddItemPrefill {
+  name?: string;
+  quantity?: number;
+  price?: number;
+  notes?: string;
+  categoryId?: string;
+}
+
 interface AddItemModalProps {
   categories: Category[];
   locations: StorageLocation[];
   initialItem?: VaultItem | null;
+  prefill?: AddItemPrefill | null;
   onSave: (item: VaultItem, backgroundScanImage?: string) => void;
   onClose: () => void;
   onAddCategory?: (category: Category) => void;
@@ -38,6 +47,7 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   categories,
   locations,
   initialItem,
+  prefill,
   onSave,
   onClose,
   onAddCategory,
@@ -45,9 +55,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
   const isEditing = Boolean(initialItem);
 
   // Core required & primary fields
-  const [name, setName] = useState(initialItem?.name || '');
-  const [categoryId, setCategoryId] = useState(initialItem?.categoryId || categories[0]?.id || '');
-  const [quantity, setQuantity] = useState(initialItem?.quantity ?? 1);
+  const [name, setName] = useState(initialItem?.name || prefill?.name || '');
+  const [categoryId, setCategoryId] = useState(
+    initialItem?.categoryId || prefill?.categoryId || categories[0]?.id || ''
+  );
+  const [quantity, setQuantity] = useState(
+    initialItem?.quantity ?? prefill?.quantity ?? 1
+  );
   const [locationId, setLocationId] = useState(initialItem?.locationId || '');
   const [images, setImages] = useState<string[]>(initialItem?.images || []);
 
@@ -69,6 +83,8 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
         initialItem?.condition ||
         initialItem?.purchasePrice ||
         initialItem?.notes ||
+        prefill?.price ||
+        prefill?.notes ||
         (initialItem?.tags && initialItem.tags.length > 0)
     )
   );
@@ -86,9 +102,13 @@ export const AddItemModal: React.FC<AddItemModalProps> = ({
     initialItem?.purchaseDate || new Date().toISOString().split('T')[0]
   );
   const [purchasePrice, setPurchasePrice] = useState<string>(
-    initialItem?.purchasePrice !== undefined ? String(initialItem.purchasePrice) : ''
+    initialItem?.purchasePrice !== undefined
+      ? String(initialItem.purchasePrice)
+      : prefill?.price !== undefined
+        ? String(prefill.price)
+        : ''
   );
-  const [notes, setNotes] = useState(initialItem?.notes || '');
+  const [notes, setNotes] = useState(initialItem?.notes || prefill?.notes || '');
 
   // Camera & Image Upload
   const [cameraActive, setCameraActive] = useState(false);

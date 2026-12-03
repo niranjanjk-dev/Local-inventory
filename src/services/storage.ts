@@ -1,10 +1,18 @@
-import { VaultItem, Category, StorageLocation, VaultBackup } from '../types';
+import {
+  VaultItem,
+  Category,
+  StorageLocation,
+  VaultBackup,
+  LoanRecord,
+  Project,
+  WishlistItem,
+} from '../types';
 import { DEFAULT_CATEGORIES, DEFAULT_LOCATIONS, INITIAL_SAMPLE_ITEMS } from '../data/sampleData';
 import JSZip from 'jszip';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 
 const DB_NAME = 'MyVault_LocalDB';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -39,6 +47,20 @@ function getDB(): Promise<IDBDatabase> {
 
       if (db.objectStoreNames.contains('quantityLogs')) {
         db.deleteObjectStore('quantityLogs');
+      }
+
+      if (!db.objectStoreNames.contains('loans')) {
+        const loanStore = db.createObjectStore('loans', { keyPath: 'id' });
+        loanStore.createIndex('status', 'status', { unique: false });
+        loanStore.createIndex('returnDate', 'returnDate', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('projects')) {
+        db.createObjectStore('projects', { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains('wishlist')) {
+        db.createObjectStore('wishlist', { keyPath: 'id' });
       }
     };
 
@@ -192,52 +214,111 @@ export async function deleteCategory(id: string): Promise<void> {
   });
 }
 
-// Locations API
-export async function getAllLocations(): Promise<StorageLocation[]> {
+async function getAllFromStore<T>(storeName: string): Promise<T[]> {
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('locations', 'readonly');
-    const store = tx.objectStore('locations');
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
     const req = store.getAll();
-    req.onsuccess = () => resolve(req.result || []);
+    req.onsuccess = () => resolve((req.result as T[]) || []);
     req.onerror = () => reject(req.error);
   });
 }
 
-export async function saveLocation(loc: StorageLocation): Promise<void> {
+async function saveToStore<T>(storeName: string, value: T): Promise<void> {
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('locations', 'readwrite');
-    const store = tx.objectStore('locations');
-    const req = store.put(loc);
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const req = store.put(value);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
 }
 
-export async function deleteLocation(id: string): Promise<void> {
+async function deleteFromStore(storeName: string, id: string): Promise<void> {
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction('locations', 'readwrite');
-    const store = tx.objectStore('locations');
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
     const req = store.delete(id);
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
 }
 
+// Locations API
+export async function getAllLocations(): Promise<StorageLocation[]> {
+  return getAllFromStore<StorageLocation>('locations');
+}
+
+export async function saveLocation(loc: StorageLocation): Promise<void> {
+  return saveToStore('locations', loc);
+}
+
+export async function deleteLocation(id: string): Promise<void> {
+  return deleteFromStore('locations', id);
+}
+
+// Loans (Borrow & Lend) API
+export async function getAllLoans(): Promise<LoanRecord[]> {
+  return getAllFromStore<LoanRecord>('loans');
+}
+
+export async function saveLoan(loan: LoanRecord): Promise<void> {
+  return saveToStore('loans', loan);
+}
+
+export async function deleteLoan(id: string): Promise<void> {
+  return deleteFromStore('loans', id);
+}
+
+// Projects & BOM API
+export async function getAllProjects(): Promise<Project[]> {
+  return getAllFromStore<Project>('projects');
+}
+
+export async function saveProject(project: Project): Promise<void> {
+  return saveToStore('projects', project);
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  return deleteFromStore('projects', id);
+}
+
+// Wishlist API
+export async function getAllWishlist(): Promise<WishlistItem[]> {
+  return getAllFromStore<WishlistItem>('wishlist');
+}
+
+export async function saveWishlistItem(item: WishlistItem): Promise<void> {
+  return saveToStore('wishlist', item);
+}
+
+export async function deleteWishlistItem(id: string): Promise<void> {
+  return deleteFromStore('wishlist', id);
+}
+
 // Backup & Export / Import
 export async function exportVaultData(): Promise<{ blob: Blob; base64: string }> {
-  const items = await getAllItems();
-  const categories = await getAllCategories();
-  const locations = await getAllLocations();
+  const [items, categories, locations, loans, projects, wishlist] = await Promise.all([
+    getAllItems(),
+    getAllCategories(),
+    getAllLocations(),
+    getAllLoans(),
+    getAllProjects(),
+    getAllWishlist(),
+  ]);
 
   const backup: VaultBackup = {
-    version: '1.0.0',
+    version: '1.1.0',
     exportedAt: new Date().toISOString(),
     items,
     categories,
     locations,
+    loans,
+    projects,
+    wishlist,
   };
 
   const zip = new JSZip();
@@ -315,7 +396,10 @@ export async function importVaultData(file: File): Promise<{ itemsCount: number;
 
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['items', 'categories', 'locations'], 'readwrite');
+    const tx = db.transaction(
+      ['items', 'categories', 'locations', 'loans', 'projects', 'wishlist'],
+      'readwrite'
+    );
 
     const itemStore = tx.objectStore('items');
     data.items.forEach((item) => itemStore.put(item));
@@ -328,6 +412,21 @@ export async function importVaultData(file: File): Promise<{ itemsCount: number;
     if (Array.isArray(data.locations)) {
       const locStore = tx.objectStore('locations');
       data.locations.forEach((loc) => locStore.put(loc));
+    }
+
+    if (Array.isArray(data.loans)) {
+      const loanStore = tx.objectStore('loans');
+      data.loans.forEach((loan) => loanStore.put(loan));
+    }
+
+    if (Array.isArray(data.projects)) {
+      const projectStore = tx.objectStore('projects');
+      data.projects.forEach((project) => projectStore.put(project));
+    }
+
+    if (Array.isArray(data.wishlist)) {
+      const wishlistStore = tx.objectStore('wishlist');
+      data.wishlist.forEach((w) => wishlistStore.put(w));
     }
 
     tx.oncomplete = () => {
@@ -343,10 +442,16 @@ export async function importVaultData(file: File): Promise<{ itemsCount: number;
 export async function resetToSampleData(): Promise<void> {
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['items', 'categories', 'locations'], 'readwrite');
+    const tx = db.transaction(
+      ['items', 'categories', 'locations', 'loans', 'projects', 'wishlist'],
+      'readwrite'
+    );
     tx.objectStore('items').clear();
     tx.objectStore('categories').clear();
     tx.objectStore('locations').clear();
+    tx.objectStore('loans').clear();
+    tx.objectStore('projects').clear();
+    tx.objectStore('wishlist').clear();
 
     tx.oncomplete = async () => {
       await seedDatabase(db);
@@ -359,9 +464,15 @@ export async function resetToSampleData(): Promise<void> {
 export async function clearAllData(): Promise<void> {
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['items', 'categories', 'locations'], 'readwrite');
+    const tx = db.transaction(
+      ['items', 'categories', 'locations', 'loans', 'projects', 'wishlist'],
+      'readwrite'
+    );
     tx.objectStore('items').clear();
     tx.objectStore('locations').clear();
+    tx.objectStore('loans').clear();
+    tx.objectStore('projects').clear();
+    tx.objectStore('wishlist').clear();
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

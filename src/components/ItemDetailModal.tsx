@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  ArrowUpRight,
 } from 'lucide-react';
 
 interface ItemDetailModalProps {
@@ -30,6 +31,7 @@ interface ItemDetailModalProps {
   onDelete: (item: VaultItem) => void;
   onUpdateQuantity: (item: VaultItem, delta: number) => void;
   onSelectLocation?: (locationPath: string) => void;
+  onLendItem?: (item: VaultItem) => void;
 }
 
 export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
@@ -42,6 +44,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onDelete,
   onUpdateQuantity,
   onSelectLocation,
+  onLendItem,
 }) => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -471,10 +474,23 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-zinc-800 text-xs text-zinc-400">
+                <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-2 text-xs text-zinc-400">
                   <span>
                     Minimum Threshold: <strong className="text-white">{item.minQuantity ?? 0} units</strong>
                   </span>
+                  {onLendItem && item.quantity > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.medium();
+                        onLendItem(item);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold flex items-center gap-1 transition-all active:scale-95"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <span>Lend</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
